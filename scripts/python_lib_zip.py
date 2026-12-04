@@ -120,13 +120,15 @@ def course_plugins(names, known):
     )
 
 
-def library_edits(archive, known):
+def library_edits(archive, known, allow_course_plugins=True):
     """Files in a zip's mitxgraders/ and voluptuous/ that match no version of the library.
 
     :param archive: an open zipfile.ZipFile
     :param known: library file path -> hashes of every version of it
         (``known.json``'s ``"python_lib.zip"``)
-    :returns: the edited or added files, sorted; the course's own plugins aren't among them
+    :param allow_course_plugins: leave out the course's own plugins; False for a
+        release zip, every file of which known.json must have
+    :returns: the edited or added files, sorted
     :rtype: list[str]
     """
     return sorted(
@@ -134,7 +136,7 @@ def library_edits(archive, known):
         if not info.is_dir()
         and _top_level(info.filename) in LIBRARY_PACKAGES
         and not _is_noise(info.filename)
-        and not is_course_plugin(info.filename, known)
+        and not (allow_course_plugins and is_course_plugin(info.filename, known))
         and library_hash(archive.read(info)) not in known.get(info.filename, ())
     )
 
@@ -213,7 +215,7 @@ def update(course_zip, release_zip, output, known, replace_edited=False):
         new_version = _library_version(release)
         if new_version is None:
             raise ValueError(f"{release_zip} has no mitxgraders/version.py; is it a release python_lib.zip?")
-        if library_edits(release, known):
+        if library_edits(release, known, allow_course_plugins=False):
             raise ValueError(
                 f"known.json doesn't have every file of {release_zip} (mitxgraders {new_version}); "
                 "use the known.json from the same release"

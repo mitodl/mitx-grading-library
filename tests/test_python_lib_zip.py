@@ -161,9 +161,12 @@ def test_update_rejects_a_zip_of_the_folder_instead_of_its_contents(tmp_path, re
     assert not (tmp_path / "updated.zip").exists()
 
 
-def test_update_needs_known_hashes_for_the_release(tmp_path, release, known):
-    del known["mitxgraders/version.py"]
-    course = make_zip(tmp_path / "course.zip", {"sigfigs.py": ""})
+@pytest.mark.parametrize("path", ["mitxgraders/version.py", "mitxgraders/plugins/template.py"])
+def test_update_needs_known_hashes_for_the_release(tmp_path, release, known, path):
+    # A release plugin missing from known.json would pass for a course plugin,
+    # and the release's copy would replace a course plugin of the same name
+    del known[path]
+    course = make_zip(tmp_path / "course.zip", {"sigfigs.py": "", path: "# the course's own\n"})
     with pytest.raises(ValueError, match="use the known.json from the same release"):
         python_lib_zip.update(course, release, tmp_path / "updated.zip", known)
 
