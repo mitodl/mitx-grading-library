@@ -21,6 +21,7 @@ Each [GitHub release](https://github.com/mitodl/mitx-grading-library/releases) h
 * `python_lib.zip`: the grading library, with `mitxgraders/` and `voluptuous/` at the top level
 * `MJxPrep.js`: the AsciiMath renderer definitions and preprocessor
 * `python_lib_zip.py`: a script that updates the library inside a `python_lib.zip` that also holds a course's own modules (see below)
+* `known.json`: the hashes of every version of the library's files, which `python_lib_zip.py` uses to tell a course's edits from the library
 
 The latest release's files are always at:
 
