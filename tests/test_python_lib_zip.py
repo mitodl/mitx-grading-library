@@ -142,12 +142,16 @@ def test_update_reports_other_copies_of_the_library(tmp_path, release, known):
         # The library's layout before it was mitxgraders
         "graders/graders.py": "",
         "graders/validatorfuncs.py": "",
+        # Part of a copy
+        "extra/mitxgraders/helpers/calc.py": "",
         # Not a copy: a course package that happens to have a version.py
         "grader_lib/version.py": "",
     })
     result = python_lib_zip.update(course, release, tmp_path / "updated.zip", known)
-    assert result.copies == ["graders/", "python_lib/mitxgraders/"]
-    assert result.kept == ["grader_lib", "graders", "python_lib"]
+    assert result.copies == ["extra/mitxgraders/", "graders/", "python_lib/mitxgraders/"]
+    assert result.kept == ["extra", "grader_lib", "graders", "python_lib"]
+    with zipfile.ZipFile(tmp_path / "updated.zip") as updated:
+        assert updated.read("python_lib/mitxgraders/version.py") == OLD_VERSION.encode()
 
 
 def test_update_rejects_a_zip_of_the_folder_instead_of_its_contents(tmp_path, release, known):

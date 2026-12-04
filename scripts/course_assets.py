@@ -85,7 +85,7 @@ from collections import defaultdict
 from pathlib import Path
 
 # Next to this file; copy it into the container along with this one
-from python_lib_zip import LIBRARY_PACKAGES, library_copies, library_edits, library_hash
+from python_lib_zip import LIBRARY_PACKAGES, course_plugins, library_copies, library_edits, library_hash
 
 DEFAULT_FILES = ("MJxPrep.js", "python_lib.zip")
 # Every path MJxPrep.js has had in this repository
@@ -95,6 +95,8 @@ GIT_FILE_MODES = ("100644", "100755")
 # Where python_lib.zip's files come from in this repository: LICENSE is
 # mitxgraders/LICENSE in the zip
 LIBRARY_HISTORY_PATHS = (*LIBRARY_PACKAGES, "LICENSE")
+# Where builds of python_lib.zip were committed, before 3.1.0
+COMMITTED_ZIP_PATHS = ("python_lib.zip", "course/static/python_lib.zip")
 GIT_NULL_BLOB = "0" * 40
 # Left by the tool that made the zip, not modules the course added
 ZIP_NOISE = {"__MACOSX", "__pycache__", ".DS_Store"}
@@ -166,11 +168,12 @@ def inspect_zip(data, known_library):
     :param data: the zip's bytes
     :param known_library: library file path -> hashes of every version of it
         (known.json's ``"python_lib.zip"``)
-    :returns: (status, mitxgraders version, extra top-level names, library
-        files that match no version of the library, folders among the extras
-        that hold another copy of the library). Status is ``library-only``
-        when the zip holds only an unedited mitxgraders and voluptuous,
-        ``extras`` when it also has the course's own modules,
+    :returns: (status, mitxgraders version, extra top-level names followed by
+        the course's own plugin files, library files that match no version of
+        the library, folders among the extras that hold another copy of the
+        library). Status is ``library-only`` when the zip holds only an
+        unedited mitxgraders and voluptuous, ``extras`` when it also has the
+        course's own modules or plugins,
         ``library-edited`` when either has edited library files (so replacing
         the whole zip would drop the edits), ``nested`` when mitxgraders is
         inside a folder (edX can't import it), ``no-mitxgraders`` or ``unreadable``.
@@ -180,7 +183,8 @@ def inspect_zip(data, known_library):
         archive = zipfile.ZipFile(io.BytesIO(data))
         names = archive.namelist()
         tops = {name.split("/", 1)[0] for name in names}
-        extras = sorted(tops.difference(LIBRARY_PACKAGES, ZIP_NOISE))
+        # The course's own plugins are extras too: replacing the whole zip would drop them
+        extras = sorted(tops.difference(LIBRARY_PACKAGES, ZIP_NOISE)) + course_plugins(names, known_library)
         copies = library_copies(names)
         edits = []
         if "mitxgraders/version.py" in names:
@@ -271,10 +275,14 @@ def select_from_inventory(rows, filename, statuses):
     :param statuses: inventory statuses to replace, e.g. {"stock"}
     :returns: (course keys in inventory order, their current sha256 hashes)
     :rtype: tuple[list[str], set[str]]
+    :raises ValueError: for python_lib.zip in an inventory from before edited
+        library files were detected, whose ``library-only`` includes edited zips
     """
     courses = []
     allowed = set()
     for row in rows:
+        if row["filename"] == "python_lib.zip" == filename and "library_edits" not in row:
+            raise ValueError("This inventory doesn't check zips for edited library files; run inventory again")
         if row["filename"] == filename and row["status"] in statuses:
             courses.append(row["course_key"])
             allowed.add(row["sha256"])
@@ -316,7 +324,9 @@ def _known_hash(data, source):
 
 
 def library_known_from_git(repo_root):
-    """Collect every version of each file python_lib.zip has had.
+    """Collect every version of each file python_lib.zip has had: in the
+    library's source, and in the python_lib.zip builds committed before
+    releases attached them (course teams downloaded those from master).
 
     :param repo_root: a checkout of this repository with its full history
     :returns: {path in python_lib.zip: sorted library_hash of each version}
@@ -325,7 +335,7 @@ def library_known_from_git(repo_root):
     # Every blob each commit (merges against each parent) added or changed
     log = _git(
         repo_root, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "--root",
-        "--diff-merges=separate", "HEAD", "--", *LIBRARY_HISTORY_PATHS,
+        "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
     )
     paths_by_blob = defaultdict(set)
     for line in log.decode().splitlines():
@@ -347,10 +357,16 @@ def library_known_from_git(repo_root):
         header_end = contents.index(b"\n", offset)
         size = int(contents[offset:header_end].split()[2])
         start = header_end + 1
-        digest = library_hash(contents[start:start + size])
-        for path in paths_by_blob[blob]:
-            known[path].add(digest)
+        data = contents[start:start + size]
         offset = start + size + 1
+        for path in paths_by_blob[blob]:
+            if path not in COMMITTED_ZIP_PATHS:
+                known[path].add(library_hash(data))
+                continue
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
+                        known[info.filename].add(library_hash(archive.read(info)))
     return {path: sorted(hashes) for path, hashes in sorted(known.items())}
 
 

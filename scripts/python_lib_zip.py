@@ -111,6 +111,15 @@ def is_course_plugin(name, known):
     return name.startswith(PLUGINS_DIR) and name not in known
 
 
+def course_plugins(names, known):
+    """:returns: the plugin files the course added, sorted; see :func:`is_course_plugin`
+    :rtype: list[str]"""
+    return sorted(
+        name for name in names
+        if not name.endswith("/") and not _is_noise(name) and is_course_plugin(name, known)
+    )
+
+
 def library_edits(archive, known):
     """Files in a zip's mitxgraders/ and voluptuous/ that match no version of the library.
 
@@ -144,6 +153,9 @@ def library_copies(names):
         for first, second in LIBRARY_SIGNATURES:
             if folder and filename == first and f"{folder}/{second}" in names:
                 copies.add(f"{folder}/")
+        # Any mitxgraders/ folder inside another, even a partial one
+        if "/mitxgraders/" in name:
+            copies.add(name[:name.index("/mitxgraders/") + len("/mitxgraders/")])
     copies.discard("mitxgraders/")
     return sorted(copies)
 
@@ -214,9 +226,9 @@ def update(course_zip, release_zip, output, known, replace_edited=False):
                 "(see plugins.md), or pass --replace-edited to drop them."
             )
 
-        release_names = set(release.namelist())
+        plugin_names = set(course_plugins(course.namelist(), known)) - set(release.namelist())
         course_modules = []
-        course_plugins = []
+        plugins = []
         for info in course.infolist():
             name = info.filename
             if _is_macos_metadata(name):
@@ -225,22 +237,16 @@ def update(course_zip, release_zip, output, known, replace_edited=False):
                 # Directory entries too: on Python 3.11/3.12, zipimport only
                 # finds a package without __init__.py through its directory entry
                 course_modules.append(info)
-            elif (
-                not info.is_dir()
-                and not _is_noise(name)
-                and is_course_plugin(name, known)
-                and name not in release_names
-            ):
-                course_plugins.append(info)
+            elif name in plugin_names:
+                plugins.append(info)
 
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as updated:
-            kept = course_modules + course_plugins
-            for source, infos in ((course, kept), (release, release.infolist())):
+            for source, infos in ((course, course_modules + plugins), (release, release.infolist())):
                 for info in infos:
                     # writestr rewrites the ZipInfo's offsets for the new file
                     updated.writestr(copy.copy(info), source.read(info))
         kept_names = sorted({_top_level(info.filename) for info in course_modules})
-        kept_names += sorted(info.filename for info in course_plugins)
+        kept_names += sorted(info.filename for info in plugins)
         copies = library_copies(info.filename for info in course_modules)
         return UpdateResult(old_version, new_version, kept_names, edits, copies)
 

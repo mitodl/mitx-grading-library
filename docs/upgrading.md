@@ -37,7 +37,7 @@ If your course's copy was edited (different options, extra symbols, or code in `
 
 ## Updating python_lib.zip
 
-If your course's `python_lib.zip` only contains `mitxgraders/` and `voluptuous/`, and nobody edited the files in them, upload the new `python_lib.zip` under the same name, replacing the old one.
+If your course's `python_lib.zip` only contains the library's own `mitxgraders/` and `voluptuous/`, with no files edited or added (plugins included), upload the new `python_lib.zip` under the same name, replacing the old one.
 
 Otherwise, download `python_lib.zip`, `python_lib_zip.py` and `known.json` from the release into the same folder as your course's zip (renamed, e.g. to `course_python_lib.zip`), and run:
 

@@ -67,9 +67,13 @@ def test_spans_lines(source, expected):
             "newsubs.py": "",
             "__MACOSX/._newsubs.py": "",
             "__pycache__/x.pyc": "",
-            "mitxgraders/plugins/defaults.py": "# the course's own plugin\n",
         },
         ("extras", "3.0.0", ["grader_lib", "newsubs.py"], [], []),
+    ),
+    (
+        # Replacing the whole zip would drop the course's plugin
+        {**LIBRARY_FILES, "mitxgraders/plugins/defaults.py": "# the course's own plugin\n"},
+        ("extras", "3.0.0", ["mitxgraders/plugins/defaults.py"], [], []),
     ),
     (
         {**LIBRARY_FILES, "voluptuous/__init__.py": "# edited\n", "sigfigs.py": ""},
@@ -85,7 +89,7 @@ def test_spans_lines(source, expected):
     ),
     (
         {"python_lib/mitxgraders/version.py": "__version__ = '3.0.0'\n"},
-        ("nested", "3.0.0", ["python_lib"], [], []),
+        ("nested", "3.0.0", ["python_lib"], [], ["python_lib/mitxgraders/"]),
     ),
     ({"sketchresponse.py": ""}, ("no-mitxgraders", "", ["sketchresponse.py"], [], [])),
 ])
@@ -226,6 +230,12 @@ def test_library_known_from_git_has_every_version_of_each_file(tmp_path):
     git(tmp_path, "merge", "-q", "--no-commit", "-s", "ours", "side")
     (tmp_path / "mitxgraders" / "a.py").write_text("merged")
     git(tmp_path, "commit", "-q", "-am", "merge")
+    # A committed build, with a file from an uncommitted working tree
+    (tmp_path / "python_lib.zip").write_bytes(zip_bytes({
+        "mitxgraders/a.py": "built", "mitxgraders/plugins/": "", "README": "",
+    }))
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "build")
 
     known = course_assets.library_known_from_git(tmp_path)
 
@@ -234,13 +244,21 @@ def test_library_known_from_git_has_every_version_of_each_file(tmp_path):
 
     assert known == {
         # CRLF and LF hash the same
-        "mitxgraders/a.py": hashes(b"one\n", b"side", b"two", b"merged"),
+        "mitxgraders/a.py": hashes(b"one\n", b"side", b"two", b"merged", b"built"),
         # Deleted since, still a version the library had
         "mitxgraders/plugins/old.py": hashes(b"plugin"),
         "voluptuous/v.py": hashes(b"v"),
         # Where the release zip puts it
         "mitxgraders/LICENSE": hashes(b"license"),
     }
+
+
+def test_select_from_inventory_refuses_zips_from_an_older_inventory():
+    row = {"course_key": "a", "filename": "python_lib.zip", "status": "library-only", "sha256": "1"}
+    with pytest.raises(ValueError, match="run inventory again"):
+        course_assets.select_from_inventory([row], "python_lib.zip", {"library-only"})
+    assert course_assets.select_from_inventory([{**row, "library_edits": ""}], "python_lib.zip",
+                                               {"library-only"}) == (["a"], {"1"})
 
 
 def test_main_inventory_needs_library_hashes(tmp_path, capsys):

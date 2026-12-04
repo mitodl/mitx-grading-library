@@ -59,6 +59,14 @@ jobs:
           python scripts/course_assets.py known -o dist/known.json
           cp MJxPrep.js scripts/python_lib_zip.py dist/
 
+      - name: Check known.json covers python_lib.zip
+        # update stops if known.json lacks any of the release's files, which
+        # would otherwise break it for every course team using this release
+        run: |
+          python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").close()' "$RUNNER_TEMP/empty.zip"
+          python dist/python_lib_zip.py update "$RUNNER_TEMP/empty.zip" --release dist/python_lib.zip \
+            --known dist/known.json -o "$RUNNER_TEMP/updated.zip"
+
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
