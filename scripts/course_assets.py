@@ -5,13 +5,22 @@ library fix reaches learners only when each run's copy is replaced. ``inventory`
 reports what every run has, and ``replace`` swaps a file only in the runs whose
 current copy has a hash you allowed, writing a report of what it did.
 
-Build known.json (the hash of every MJxPrep.js this repository has had) from a
-checkout with full history::
+Build known.json (the hash of every MJxPrep.js and of every version of each
+python_lib.zip file this repository has had) from a checkout with full
+history, or download it from a release::
 
     python3 scripts/course_assets.py known -o known.json
 
+The inventory reports a python_lib.zip whose mitxgraders/ or voluptuous/ files
+match no version of the library as ``library-edited`` and lists those files in
+``library_edits``, so ``--status library-only`` never replaces a course's
+edits. ``library_copies`` lists folders among a zip's extra modules that hold
+another copy of the library (e.g. ``python_lib/mitxgraders/``), which neither
+``replace`` nor python_lib_zip.py's ``update`` touches.
+
 ``inventory`` and ``replace`` run inside a Studio (CMS) container with the
-edxapp Python, e.g. after copying this file, known.json and the replacement in::
+edxapp Python, e.g. after copying this file, python_lib_zip.py (which it
+imports), known.json and the replacement in::
 
     python course_assets.py inventory --known known.json -o inventory.csv
     python course_assets.py replace --filename MJxPrep.js --replacement MJxPrep.js \\
@@ -75,12 +84,20 @@ import zlib
 from collections import defaultdict
 from pathlib import Path
 
+# Next to this file; copy it into the container along with this one
+from python_lib_zip import LIBRARY_PACKAGES, course_plugins, library_copies, library_edits, library_hash
+
 DEFAULT_FILES = ("MJxPrep.js", "python_lib.zip")
 # Every path MJxPrep.js has had in this repository
 MJXPREP_PATHS = ("MJxPrep.js", "mitxgraders-js/MJxPrep.js", "course/static/MJxPrep.js")
 GIT_SYMLINK_MODE = "120000"
 GIT_FILE_MODES = ("100644", "100755")
-LIBRARY_PACKAGES = {"mitxgraders", "voluptuous"}
+# Where python_lib.zip's files come from in this repository: LICENSE is
+# mitxgraders/LICENSE in the zip
+LIBRARY_HISTORY_PATHS = (*LIBRARY_PACKAGES, "LICENSE")
+# Where builds of python_lib.zip were committed, before 3.1.0
+COMMITTED_ZIP_PATHS = ("python_lib.zip", "course/static/python_lib.zip")
+GIT_NULL_BLOB = "0" * 40
 # Left by the tool that made the zip, not modules the course added
 ZIP_NOISE = {"__MACOSX", "__pycache__", ".DS_Store"}
 # What a damaged or unsupported zip raises when read (ValueError covers bad
@@ -95,6 +112,7 @@ INVENTORY_FIELDS = (
     "course_key", "display_name", "start", "end", "scope", "template", "reruns",
     "git_repo", "git_import",
     "filename", "status", "version", "sha256", "size", "locked", "extras",
+    "library_edits", "library_copies",
 )
 REPORT_FIELDS = ("course_key", "filename", "action", "old_sha256", "new_sha256", "backup")
 GIT_REPORT_FIELDS = (
@@ -144,50 +162,58 @@ def classify(data, known):
     return ("stock", label) if label else ("customized", "")
 
 
-def inspect_zip(data):
+def inspect_zip(data, known_library):
     """Report the mitxgraders version in a python_lib.zip and what else it bundles.
 
-    The library files themselves aren't compared against a release, so a zip
-    whose mitxgraders/ was edited still reports as ``library-only``.
-
     :param data: the zip's bytes
-    :returns: (status, mitxgraders version, extra top-level names). Status is
-        ``library-only`` when the zip holds only mitxgraders and voluptuous,
-        ``extras`` when it also has the course's own modules, ``nested`` when
-        mitxgraders is inside a folder (edX can't import it), ``no-mitxgraders``
-        or ``unreadable``.
-    :rtype: tuple[str, str, list[str]]
+    :param known_library: library file path -> hashes of every version of it
+        (known.json's ``"python_lib.zip"``)
+    :returns: (status, mitxgraders version, extra top-level names followed by
+        the course's own plugin files, library files that match no version of
+        the library, folders among the extras that hold another copy of the
+        library). Status is ``library-only`` when the zip holds only an
+        unedited mitxgraders and voluptuous, ``extras`` when it also has the
+        course's own modules or plugins,
+        ``library-edited`` when either has edited library files (so replacing
+        the whole zip would drop the edits), ``nested`` when mitxgraders is
+        inside a folder (edX can't import it), ``no-mitxgraders`` or ``unreadable``.
+    :rtype: tuple[str, str, list[str], list[str], list[str]]
     """
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
         names = archive.namelist()
         tops = {name.split("/", 1)[0] for name in names}
-        extras = sorted(tops - LIBRARY_PACKAGES - ZIP_NOISE)
+        # The course's own plugins are extras too: replacing the whole zip would drop them
+        extras = sorted(tops.difference(LIBRARY_PACKAGES, ZIP_NOISE)) + course_plugins(names, known_library)
+        copies = library_copies(names)
+        edits = []
         if "mitxgraders/version.py" in names:
             version_file = "mitxgraders/version.py"
-            status = "extras" if extras else "library-only"
+            edits = library_edits(archive, known_library)
+            status = "library-edited" if edits else "extras" if extras else "library-only"
         else:
             nested = [
                 name for name in names
                 if name.endswith("/mitxgraders/version.py") and not name.startswith("__MACOSX/")
             ]
             if not nested:
-                return "no-mitxgraders", "", extras
+                return "no-mitxgraders", "", extras, [], copies
             version_file = nested[0]
             status = "nested"
         match = VERSION_PATTERN.search(archive.read(version_file))
         version = match.group(1).decode() if match else ""
     except ZIP_READ_ERRORS:
-        return "unreadable", "", []
-    return status, version, extras
+        return "unreadable", "", [], [], []
+    return status, version, extras, edits, copies
 
 
 def inspect_file(filename, data, known):
-    """:returns: (status, version, extras) for one course's copy of a file"""
+    """:returns: (status, version, extras, library edits, library copies) for
+    one course's copy of a file; see :func:`inspect_zip`"""
     if filename == "python_lib.zip":
-        return inspect_zip(data)
+        return inspect_zip(data, known["python_lib.zip"])
     status, version = classify(data, known.get(filename, {}))
-    return status, version, []
+    return status, version, [], [], []
 
 
 def course_scope(start, end, now):
@@ -249,10 +275,14 @@ def select_from_inventory(rows, filename, statuses):
     :param statuses: inventory statuses to replace, e.g. {"stock"}
     :returns: (course keys in inventory order, their current sha256 hashes)
     :rtype: tuple[list[str], set[str]]
+    :raises ValueError: for python_lib.zip in an inventory from before edited
+        library files were detected, whose ``library-only`` includes edited zips
     """
     courses = []
     allowed = set()
     for row in rows:
+        if row["filename"] == "python_lib.zip" == filename and "library_edits" not in row:
+            raise ValueError("This inventory doesn't check zips for edited library files; run inventory again")
         if row["filename"] == filename and row["status"] in statuses:
             courses.append(row["course_key"])
             allowed.add(row["sha256"])
@@ -293,13 +323,61 @@ def _known_hash(data, source):
     return normalized_sha256(data)
 
 
-def known_from_git(repo_root):
-    """Collect every version of MJxPrep.js this repository has had.
+def library_known_from_git(repo_root):
+    """Collect every version of each file python_lib.zip has had: in the
+    library's source, and in the python_lib.zip builds committed before
+    releases attached them (course teams downloaded those from master).
 
     :param repo_root: a checkout of this repository with its full history
-    :returns: {"MJxPrep.js": {normalized_sha256: label}}, labelled with the
-        first release that shipped it, or else the first commit that had it
-    :rtype: dict[str, dict[str, str]]
+    :returns: {path in python_lib.zip: sorted library_hash of each version}
+    :rtype: dict[str, list[str]]
+    """
+    # Every blob each commit (merges against each parent) added or changed
+    log = _git(
+        repo_root, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "--root",
+        "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
+    )
+    paths_by_blob = defaultdict(set)
+    for line in log.decode().splitlines():
+        if not line.startswith(":"):
+            continue
+        meta, path = line.split("\t", 1)
+        _old_mode, new_mode, _old_blob, new_blob, _change = meta[1:].split()
+        if new_blob != GIT_NULL_BLOB and new_mode != GIT_SYMLINK_MODE:
+            paths_by_blob[new_blob].add("mitxgraders/LICENSE" if path == "LICENSE" else path)
+    blobs = sorted(paths_by_blob)
+    contents = subprocess.run(
+        ["git", "-C", str(repo_root), "cat-file", "--batch"],
+        input="".join(f"{blob}\n" for blob in blobs).encode(), capture_output=True, check=True,
+    ).stdout
+    known = defaultdict(set)
+    offset = 0
+    for blob in blobs:
+        # Each blob comes back as "<id> blob <size>\n<content>\n"
+        header_end = contents.index(b"\n", offset)
+        size = int(contents[offset:header_end].split()[2])
+        start = header_end + 1
+        data = contents[start:start + size]
+        offset = start + size + 1
+        for path in paths_by_blob[blob]:
+            if path not in COMMITTED_ZIP_PATHS:
+                known[path].add(library_hash(data))
+                continue
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
+                        known[info.filename].add(library_hash(archive.read(info)))
+    return {path: sorted(hashes) for path, hashes in sorted(known.items())}
+
+
+def known_from_git(repo_root):
+    """Collect every version of MJxPrep.js and of python_lib.zip's files this repository has had.
+
+    :param repo_root: a checkout of this repository with its full history
+    :returns: {"MJxPrep.js": {normalized_sha256: label}, "python_lib.zip":
+        {path: [library_hash, ...]}}, each MJxPrep.js labelled with the first
+        release that shipped it, or else the first commit that had it
+    :rtype: dict
     :raises ValueError: on a shallow clone, which would leave old versions out
     """
     if _git(repo_root, "rev-parse", "--is-shallow-repository").strip() == b"true":
@@ -323,7 +401,7 @@ def known_from_git(repo_root):
     labels.update(tagged)
     if not labels:
         raise ValueError(f"No history of {', '.join(MJXPREP_PATHS)} in {repo_root}")
-    return {"MJxPrep.js": labels}
+    return {"MJxPrep.js": labels, "python_lib.zip": library_known_from_git(repo_root)}
 
 
 def run_inventory(store, writer, runs, filenames, known, reruns):
@@ -346,9 +424,10 @@ def run_inventory(store, writer, runs, filenames, known, reruns):
                 row["status"] = "absent"
             else:
                 data = bytes(content.data)
-                status, version, extras = inspect_file(filename, data, known)
+                status, version, extras, edits, copies = inspect_file(filename, data, known)
                 row.update(status=status, version=version, sha256=sha256(data), size=len(data),
-                           locked="yes" if content.locked else "", extras=" ".join(extras))
+                           locked="yes" if content.locked else "", extras=" ".join(extras),
+                           library_edits=" ".join(edits), library_copies=" ".join(copies))
             writer.writerow(row)
             rows += 1
     return rows
@@ -872,11 +951,15 @@ def main(argv=None):
     if args.command == "known":
         known = known_from_git(Path(__file__).resolve().parent.parent)
         args.output.write_text(json.dumps(known, indent=2, sort_keys=True) + "\n")
-        print(f"Wrote {args.output} ({len(known['MJxPrep.js'])} versions of MJxPrep.js)")
+        library_versions = sum(len(hashes) for hashes in known["python_lib.zip"].values())
+        print(f"Wrote {args.output} ({len(known['MJxPrep.js'])} versions of MJxPrep.js, "
+              f"{library_versions} of {len(known['python_lib.zip'])} library files)")
         return 0
 
     if args.command == "inventory":
         known = json.loads(args.known.read_text())
+        if "python_lib.zip" in (args.filenames or DEFAULT_FILES) and "python_lib.zip" not in known:
+            parser.error(f"{args.known} has no python_lib.zip hashes; rebuild it with the known command")
         store = StudioStore()
         with open(args.output, "w", newline="") as out:
             writer = csv.DictWriter(out, INVENTORY_FIELDS)
@@ -901,7 +984,10 @@ def main(argv=None):
         if not args.status:
             parser.error("--inventory needs --status, e.g. --status stock")
         with args.inventory.open(newline="") as rows:
-            selected, hashes = select_from_inventory(csv.DictReader(rows), args.filename, set(args.status))
+            try:
+                selected, hashes = select_from_inventory(csv.DictReader(rows), args.filename, set(args.status))
+            except ValueError as err:
+                parser.error(str(err))
         course_keys += [key for key in selected if key not in course_keys]
         allowed |= hashes
     if not course_keys:
@@ -935,7 +1021,10 @@ def git_replace_main(parser, args, replacement):
         rows = list(csv.DictReader(rows))
     if args.course_keys:
         rows = [row for row in rows if row["course_key"] in args.course_keys]
-    __, allowed = select_from_inventory(rows, args.filename, set(args.status))
+    try:
+        __, allowed = select_from_inventory(rows, args.filename, set(args.status))
+    except ValueError as err:
+        parser.error(str(err))
     allowed |= {value.lower() for value in args.allow}
     targets = git_targets(rows, args.filename, set(args.status), args.include_export_repos,
                           args.remote_prefix, remotes)
