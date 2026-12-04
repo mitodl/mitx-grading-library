@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag matching mitxgraders/version.py (e.g. v3.1.0) to publish a GitHub
-# release with python_lib.zip and MJxPrep.js attached, then the docs site.
+# release with python_lib.zip, MJxPrep.js, python_lib_zip.py and known.json
+# attached, then the docs site.
 # If only the docs job fails, use "Re-run failed jobs": re-running the release
 # job fails because the release already exists.
 on:
@@ -25,6 +26,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # known.json needs every past version of the library and MJxPrep.js
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -53,6 +56,7 @@ jobs:
         run: |
           mkdir dist
           python scripts/python_lib_zip.py build -o dist/python_lib.zip
+          python scripts/course_assets.py known -o dist/known.json
           cp MJxPrep.js scripts/python_lib_zip.py dist/
 
       - name: Create the GitHub release
