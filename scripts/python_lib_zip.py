@@ -38,8 +38,8 @@ SKIPPED_SUFFIXES = {".pyc"}
 # Fixed timestamp so building the same source twice gives the same bytes
 ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 VERSION_PATTERN = re.compile(r"""__version__\s*=\s*["']([^"']+)["']""")
-# Pairs of files only the library's top folder has: since 1.0, and in the
-# graders/ layout of 2018
+# Pairs of files only the library's top folder has: since 1.0, and in its
+# first layout (graders/, mid-2017)
 LIBRARY_SIGNATURES = (("version.py", "baseclasses.py"), ("graders.py", "validatorfuncs.py"))
 
 
