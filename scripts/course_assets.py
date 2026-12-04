@@ -984,7 +984,10 @@ def main(argv=None):
         if not args.status:
             parser.error("--inventory needs --status, e.g. --status stock")
         with args.inventory.open(newline="") as rows:
-            selected, hashes = select_from_inventory(csv.DictReader(rows), args.filename, set(args.status))
+            try:
+                selected, hashes = select_from_inventory(csv.DictReader(rows), args.filename, set(args.status))
+            except ValueError as err:
+                parser.error(str(err))
         course_keys += [key for key in selected if key not in course_keys]
         allowed |= hashes
     if not course_keys:
@@ -1018,7 +1021,10 @@ def git_replace_main(parser, args, replacement):
         rows = list(csv.DictReader(rows))
     if args.course_keys:
         rows = [row for row in rows if row["course_key"] in args.course_keys]
-    __, allowed = select_from_inventory(rows, args.filename, set(args.status))
+    try:
+        __, allowed = select_from_inventory(rows, args.filename, set(args.status))
+    except ValueError as err:
+        parser.error(str(err))
     allowed |= {value.lower() for value in args.allow}
     targets = git_targets(rows, args.filename, set(args.status), args.include_export_repos,
                           args.remote_prefix, remotes)

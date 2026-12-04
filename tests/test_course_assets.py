@@ -261,6 +261,17 @@ def test_select_from_inventory_refuses_zips_from_an_older_inventory():
                                                {"library-only"}) == (["a"], {"1"})
 
 
+def test_main_replace_refuses_an_older_inventory(tmp_path, capsys):
+    replacement = tmp_path / "python_lib.zip"
+    replacement.write_bytes(zip_bytes(LIBRARY_FILES))
+    inventory = tmp_path / "inventory.csv"
+    inventory.write_text("course_key,filename,status,sha256\na,python_lib.zip,library-only,1\n")
+    with pytest.raises(SystemExit):
+        course_assets.main(["replace", "--filename", "python_lib.zip", "--replacement", str(replacement),
+                            "--inventory", str(inventory), "--status", "library-only"])
+    assert "run inventory again" in capsys.readouterr().err
+
+
 def test_main_inventory_needs_library_hashes(tmp_path, capsys):
     known = tmp_path / "known.json"
     known.write_text('{"MJxPrep.js": {}}')
