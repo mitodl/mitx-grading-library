@@ -289,10 +289,12 @@ def head(repo):
 
 def test_select_from_inventory_refuses_zips_from_an_older_inventory():
     row = {"course_key": "a", "filename": "python_lib.zip", "status": "library-only", "sha256": "1"}
-    with pytest.raises(ValueError, match="run inventory again"):
-        course_assets.select_from_inventory([row], "python_lib.zip", {"library-only"})
-    assert course_assets.select_from_inventory([{**row, "library_edits": ""}], "python_lib.zip",
-                                               {"library-only"}) == (["a"], {"1"})
+    # Before edits were detected; after, but before .pyc-only plugins counted
+    for older in (row, {**row, "library_edits": ""}, {**row, "library_edits": "", "zip_rules_version": "1"}):
+        with pytest.raises(ValueError, match="run inventory again"):
+            course_assets.select_from_inventory([older], "python_lib.zip", {"library-only"})
+    current = {**row, "library_edits": "", "zip_rules_version": course_assets.ZIP_RULES_VERSION}
+    assert course_assets.select_from_inventory([current], "python_lib.zip", {"library-only"}) == (["a"], {"1"})
 
 
 def test_main_replace_refuses_an_older_inventory(tmp_path, capsys):
@@ -504,6 +506,7 @@ def test_run_inventory_rows_feed_replace(tmp_path):
         ("stock", "v2.3.1"), ("customized", ""), ("customized", ""), ("absent", ""),
     ]
     assert inventory[0]["reruns"] == "2"
+    assert {row["zip_rules_version"] for row in inventory} == {course_assets.ZIP_RULES_VERSION}
     assert course_assets.select_from_inventory(inventory, "MJxPrep.js", {"stock"}) == (
         ["course-v1:a+stock+1"], {OLD},
     )
