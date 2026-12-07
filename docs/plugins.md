@@ -4,6 +4,8 @@ Plugins are an advanced feature of the library that allows users to construct th
 
 Any `.py` file stored in the `mitxgraders/plugins` folder will be automatically loaded. All variables in the `__all__` list will be made available when doing `from mitxgraders import *`. See `template.py` for an example.
 
+A plugin shipped only as a compiled `.pyc` file isn't loaded automatically. The [upgrade script](upgrading.md) keeps it, but a problem has to import it by name (e.g. `from mitxgraders.plugins.myplugin import *`), and it only imports on the Python version that compiled it. Ship the `.py` file instead where you can.
+
 You can define custom grading classes in your plugin. To learn how this works, we recommend copying the code from `stringgrader.py`, renaming the class, and building a simple plugin based on `StringGrader`.
 
 We are happy to include user-contributed plugins in the repository for this library. If you have built a plugin that you would like to see combined into this library, please contact the authors through [github](https://github.com/mitodl/mitx-grading-library). We are also willing to consider incorporating good plugins into the library itself.
