@@ -253,6 +253,22 @@ def test_library_known_from_git_has_every_version_of_each_file(tmp_path):
     }
 
 
+def test_library_known_from_git_skips_a_committed_zip_that_isnt_one(tmp_path, capsys):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    (tmp_path / "python_lib.zip").write_text("not a zip")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "one")
+    commit = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
+                            check=True, capture_output=True, text=True).stdout.strip()
+
+    known = course_assets.library_known_from_git(tmp_path)
+
+    assert known == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
+    assert f"Skipped python_lib.zip at commit {commit}" in capsys.readouterr().err
+
+
 def test_select_from_inventory_refuses_zips_from_an_older_inventory():
     row = {"course_key": "a", "filename": "python_lib.zip", "status": "library-only", "sha256": "1"}
     with pytest.raises(ValueError, match="run inventory again"):

@@ -332,19 +332,24 @@ def library_known_from_git(repo_root):
     :returns: {path in python_lib.zip: sorted library_hash of each version}
     :rtype: dict[str, list[str]]
     """
-    # Every blob each commit (merges against each parent) added or changed
+    # Every blob each commit (merges against each parent) added or changed,
+    # after a line with the commit's hash
     log = _git(
-        repo_root, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "--root",
+        repo_root, "log", "--format=%H", "--raw", "--no-abbrev", "--no-renames", "--root",
         "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
     )
     paths_by_blob = defaultdict(set)
+    commit_by_blob = {}
+    commit = None
     for line in log.decode().splitlines():
         if not line.startswith(":"):
+            commit = line.strip() or commit
             continue
         meta, path = line.split("\t", 1)
         _old_mode, new_mode, _old_blob, new_blob, _change = meta[1:].split()
         if new_blob != GIT_NULL_BLOB and new_mode != GIT_SYMLINK_MODE:
             paths_by_blob[new_blob].add("mitxgraders/LICENSE" if path == "LICENSE" else path)
+            commit_by_blob.setdefault(new_blob, commit)
     blobs = sorted(paths_by_blob)
     contents = subprocess.run(
         ["git", "-C", str(repo_root), "cat-file", "--batch"],
@@ -363,10 +368,15 @@ def library_known_from_git(repo_root):
             if path not in COMMITTED_ZIP_PATHS:
                 known[path].add(library_hash(data))
                 continue
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for info in archive.infolist():
-                    if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
-                        known[info.filename].add(library_hash(archive.read(info)))
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    for info in archive.infolist():
+                        if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
+                            known[info.filename].add(library_hash(archive.read(info)))
+            except ZIP_READ_ERRORS as err:
+                # History can't be rewritten, so failing here would fail every later release
+                print(f"Skipped {path} at commit {commit_by_blob[blob]}: not a readable zip ({err})",
+                      file=sys.stderr)
     return {path: sorted(hashes) for path, hashes in sorted(known.items())}
 
 
