@@ -76,6 +76,11 @@ def test_spans_lines(source, expected):
         ("extras", "3.0.0", ["mitxgraders/plugins/defaults.py"], [], []),
     ),
     (
+        # A plugin shipped only compiled, and a plugin subpackage's directory entry
+        {**LIBRARY_FILES, "mitxgraders/plugins/compiled.pyc": "", "mitxgraders/plugins/nsplugin/": ""},
+        ("extras", "3.0.0", ["mitxgraders/plugins/compiled.pyc", "mitxgraders/plugins/nsplugin/"], [], []),
+    ),
+    (
         {**LIBRARY_FILES, "voluptuous/__init__.py": "# edited\n", "sigfigs.py": ""},
         ("library-edited", "3.0.0", ["sigfigs.py"], ["voluptuous/__init__.py"], []),
     ),

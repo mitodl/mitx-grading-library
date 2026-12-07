@@ -103,6 +103,33 @@ def test_update_keeps_the_course_modules_and_replaces_the_library(tmp_path, rele
         assert updated.read("mitxgraders/version.py") == built.read("mitxgraders/version.py")
 
 
+def test_update_keeps_compiled_and_subpackage_course_plugins(tmp_path, release, known):
+    course = make_zip(tmp_path / "course.zip", {
+        **OLD_LIBRARY,
+        # Shipped without its source
+        "mitxgraders/plugins/compiled.pyc": "bytecode",
+        # Bytecode of a library plugin, and a cache, are noise
+        "mitxgraders/plugins/integralgrader.pyc": "",
+        "mitxgraders/plugins/__pycache__/defaults.cpython-311.pyc": "",
+        # A subpackage without __init__.py, which zipimport finds through its directory entry
+        "mitxgraders/plugins/nsplugin/": "",
+        "mitxgraders/plugins/nsplugin/helpers.py": "",
+    })
+
+    result = python_lib_zip.update(course, release, tmp_path / "updated.zip", known)
+
+    plugins = [
+        "mitxgraders/plugins/compiled.pyc",
+        "mitxgraders/plugins/nsplugin/",
+        "mitxgraders/plugins/nsplugin/helpers.py",
+    ]
+    assert result.kept == plugins
+    assert result.replaced == []
+    with zipfile.ZipFile(tmp_path / "updated.zip") as updated, zipfile.ZipFile(release) as built:
+        assert set(updated.namelist()) == set(built.namelist()) | set(plugins)
+        assert updated.read("mitxgraders/plugins/compiled.pyc") == b"bytecode"
+
+
 EDITED = {
     "mitxgraders/version.py": OLD_VERSION,
     "mitxgraders/helpers/calc/mathfuncs.py": "import numpy as np\ni = complex(0, 1)\n",
