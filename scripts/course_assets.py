@@ -336,11 +336,11 @@ def library_known_from_git(repo_root):
     # after a line with the commit's hash
     log = _git(
         repo_root, "log", "--format=%H", "--raw", "--no-abbrev", "--no-renames", "--root",
-        "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
+        "-m", "--full-history", "--topo-order", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
     )
     paths_by_blob = defaultdict(set)
-    # (blob, path) -> the commit that put the blob there; the log is newest
-    # first, so the last one seen
+    # (blob, path) -> the commit that put the blob there; the log lists
+    # children before parents, so the last one seen
     added_by = {}
     commit = None
     for line in log.decode().splitlines():
