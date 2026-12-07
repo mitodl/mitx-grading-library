@@ -339,7 +339,9 @@ def library_known_from_git(repo_root):
         "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
     )
     paths_by_blob = defaultdict(set)
-    commit_by_blob = {}
+    # (blob, path) -> the commit that put the blob there; the log is newest
+    # first, so the last one seen
+    added_by = {}
     commit = None
     for line in log.decode().splitlines():
         if not line.startswith(":"):
@@ -349,7 +351,7 @@ def library_known_from_git(repo_root):
         _old_mode, new_mode, _old_blob, new_blob, _change = meta[1:].split()
         if new_blob != GIT_NULL_BLOB and new_mode != GIT_SYMLINK_MODE:
             paths_by_blob[new_blob].add("mitxgraders/LICENSE" if path == "LICENSE" else path)
-            commit_by_blob.setdefault(new_blob, commit)
+            added_by[new_blob, path] = commit
     blobs = sorted(paths_by_blob)
     contents = subprocess.run(
         ["git", "-C", str(repo_root), "cat-file", "--batch"],
@@ -370,13 +372,17 @@ def library_known_from_git(repo_root):
                 continue
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                    for info in archive.infolist():
-                        if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
-                            known[info.filename].add(library_hash(archive.read(info)))
+                    built = [
+                        (info.filename, library_hash(archive.read(info))) for info in archive.infolist()
+                        if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES
+                    ]
             except ZIP_READ_ERRORS as err:
                 # History can't be rewritten, so failing here would fail every later release
-                print(f"Skipped {path} at commit {commit_by_blob[blob]}: not a readable zip ({err})",
+                print(f"Skipped {path} added at commit {added_by[blob, path]}: not a readable zip ({err})",
                       file=sys.stderr)
+                continue
+            for name, file_hash in built:
+                known[name].add(file_hash)
     return {path: sorted(hashes) for path, hashes in sorted(known.items())}
 
 

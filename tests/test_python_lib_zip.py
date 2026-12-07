@@ -108,13 +108,15 @@ def test_update_keeps_compiled_and_subpackage_course_plugins(tmp_path, release, 
         **OLD_LIBRARY,
         # Shipped without its source
         "mitxgraders/plugins/compiled.pyc": "bytecode",
-        # Bytecode of a library plugin, and a cache, are noise
+        # Bytecode of a library plugin, bytecode an older release's zip had, and a cache, are noise
         "mitxgraders/plugins/integralgrader.pyc": "",
+        "mitxgraders/plugins/released.pyc": "released",
         "mitxgraders/plugins/__pycache__/defaults.cpython-311.pyc": "",
         # A subpackage without __init__.py, which zipimport finds through its directory entry
         "mitxgraders/plugins/nsplugin/": "",
         "mitxgraders/plugins/nsplugin/helpers.py": "",
     })
+    known = {**known, "mitxgraders/plugins/released.pyc": [python_lib_zip.library_hash(b"released")]}
 
     result = python_lib_zip.update(course, release, tmp_path / "updated.zip", known)
 

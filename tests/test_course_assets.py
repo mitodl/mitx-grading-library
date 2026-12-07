@@ -265,13 +265,26 @@ def test_library_known_from_git_skips_a_committed_zip_that_isnt_one(tmp_path, ca
     (tmp_path / "python_lib.zip").write_text("not a zip")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-q", "-m", "one")
-    commit = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
-                            check=True, capture_output=True, text=True).stdout.strip()
+    first = head(tmp_path)
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "later")
+    # The same bytes, moved
+    (tmp_path / "course" / "static").mkdir(parents=True)
+    (tmp_path / "python_lib.zip").rename(tmp_path / "course" / "static" / "python_lib.zip")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "move")
+    moved = head(tmp_path)
 
     known = course_assets.library_known_from_git(tmp_path)
 
     assert known == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
-    assert f"Skipped python_lib.zip at commit {commit}" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"Skipped python_lib.zip added at commit {first}" in err
+    assert f"Skipped course/static/python_lib.zip added at commit {moved}" in err
+
+
+def head(repo):
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout.strip()
 
 
 def test_select_from_inventory_refuses_zips_from_an_older_inventory():

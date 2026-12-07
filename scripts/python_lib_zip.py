@@ -120,9 +120,9 @@ def is_course_plugin(name, known):
         return False
     if name.endswith("/"):
         return not any(path.startswith(name) for path in known)
-    if name.endswith(".pyc"):
+    if name.endswith(".pyc") and name[:-1] in known:
         # Bytecode of a library plugin's source is noise
-        return name[:-1] not in known
+        return False
     return name not in known
 
 
