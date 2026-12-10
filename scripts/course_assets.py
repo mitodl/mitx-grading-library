@@ -124,7 +124,8 @@ INVENTORY_FIELDS = (
 )
 # Which rules classified python_lib.zip; bump it when a zip's status can change,
 # so replace refuses rows that older rules called library-only. 2: course
-# plugins include .pyc-only ones and subpackage directory entries.
+# plugins include a .pyc outside __pycache__ that doesn't compile a library
+# file, and subpackage directory entries.
 ZIP_RULES_VERSION = "2"
 REPORT_FIELDS = ("course_key", "filename", "action", "old_sha256", "new_sha256", "backup")
 GIT_REPORT_FIELDS = (

@@ -107,10 +107,11 @@ def library_hash(data):
 
 def is_course_plugin(name, known):
     """Whether a zip entry is a plugin the course added: one in mitxgraders/plugins/
-    that no version of the library had (see plugins.md). That includes a plugin
-    the course ships only compiled (``foo.pyc``, outside ``__pycache__``), and
-    the directory entry of a plugin subpackage, which zipimport needs to find a
-    subpackage without ``__init__.py``."""
+    that no version of the library had (see plugins.md). That includes a
+    plugin's ``.pyc`` outside ``__pycache__`` (e.g. one shipped without its
+    source) unless it compiles a library file, and the directory entry of a
+    plugin subpackage, which zipimport needs to find a subpackage without
+    ``__init__.py``."""
     if (
         not name.startswith(PLUGINS_DIR)
         or name == PLUGINS_DIR
