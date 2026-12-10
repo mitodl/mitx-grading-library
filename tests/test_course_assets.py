@@ -6,6 +6,7 @@ import csv
 import datetime
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import types
@@ -168,11 +169,13 @@ def test_select_from_inventory():
     assert course_assets.select_from_inventory(rows, "MJxPrep.js", {"stock"}) == (["a", "c"], {"1", "4"})
 
 
-def git(repo, *args):
+def git(repo, *args, date=None):
+    """:param date: author and committer date for a commit or merge"""
+    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else None
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
          "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
-        check=True, capture_output=True,
+        check=True, capture_output=True, env=env,
     )
 
 
@@ -309,6 +312,37 @@ def test_library_known_from_git_adds_nothing_from_a_zip_that_fails_partway(tmp_p
 
     assert course_assets.library_known_from_git(tmp_path) == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
     assert "Skipped python_lib.zip" in capsys.readouterr().err
+
+
+def test_library_known_from_git_names_the_adding_commit_despite_skewed_dates(tmp_path, capsys):
+    # P adds the zip with a date in the future. Merge M brings in a side branch
+    # that lacks it, so M's diff against that parent adds it too. Q, a child of
+    # P merged after M, makes a date-ordered walk reach P before M.
+    git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "root", date="2020-01-01T00:00:00")
+    git(tmp_path, "checkout", "-q", "-b", "side")
+    (tmp_path / "mitxgraders" / "b.py").write_text("b")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "side", date="2020-01-02T00:00:00")
+    git(tmp_path, "checkout", "-q", "main")
+    (tmp_path / "python_lib.zip").write_text("not a zip")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "P", date="2030-01-01T00:00:00")
+    adding = head(tmp_path)
+    git(tmp_path, "checkout", "-q", "-b", "q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "Q", date="2021-06-01T00:00:00")
+    git(tmp_path, "checkout", "-q", "main")
+    git(tmp_path, "merge", "-q", "--no-ff", "-m", "M", "side", date="2021-01-01T00:00:00")
+    git(tmp_path, "merge", "-q", "--no-ff", "-m", "N", "q", date="2021-07-01T00:00:00")
+
+    course_assets.library_known_from_git(tmp_path)
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"Skipped python_lib.zip added at commit {adding}: not a readable zip (File is not a zip file)",
+    ]
 
 
 def head(repo):
