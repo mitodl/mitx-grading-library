@@ -114,7 +114,6 @@ def is_course_plugin(name, known):
     if (
         not name.startswith(PLUGINS_DIR)
         or name == PLUGINS_DIR
-        or _is_macos_metadata(name)
         or SKIPPED_NAMES.intersection(PurePosixPath(name).parts)
     ):
         return False

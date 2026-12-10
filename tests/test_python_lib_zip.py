@@ -132,6 +132,23 @@ def test_update_keeps_compiled_and_subpackage_course_plugins(tmp_path, release, 
         assert updated.read("mitxgraders/plugins/compiled.pyc") == b"bytecode"
 
 
+@pytest.mark.parametrize("name, expected", [
+    ("mitxgraders/plugins/compiled.pyc", True),
+    ("mitxgraders/plugins/nsplugin/", True),
+    # A library plugin subpackage's directory entry
+    ("mitxgraders/plugins/libpkg/", False),
+    ("mitxgraders/helpers/course_helper.py", False),
+])
+def test_is_course_plugin(name, expected):
+    known = {"mitxgraders/plugins/libpkg/__init__.py": ["hash"]}
+    assert python_lib_zip.is_course_plugin(name, known) is expected
+
+
+def test_the_plugins_folder_is_not_a_course_plugin():
+    # Even when no library file is under it
+    assert python_lib_zip.is_course_plugin("mitxgraders/plugins/", {}) is False
+
+
 EDITED = {
     "mitxgraders/version.py": OLD_VERSION,
     "mitxgraders/helpers/calc/mathfuncs.py": "import numpy as np\ni = complex(0, 1)\n",
