@@ -263,6 +263,9 @@
     <ul class="nav bs-sidenav">
         <li class="first-level active"><a href="#change-log">Change Log</a></li>
         <li class="first-level "><a href="#version-3">Version 3</a></li>
+            <li class="second-level"><a href="#version-32">Version 3.2</a></li>
+                
+                <li class="third-level"><a href="#version-320">Version 3.2.0</a></li>
             <li class="second-level"><a href="#version-31">Version 3.1</a></li>
                 
                 <li class="third-level"><a href="#version-310">Version 3.1.0</a></li>
@@ -319,6 +322,16 @@
 <h1 id="change-log">Change Log<a class="headerlink" href="#change-log" title="Permanent link"> # </a></h1>
 <h1 id="version-3">Version 3<a class="headerlink" href="#version-3" title="Permanent link"> # </a></h1>
 <p>This major release removes support for Python 2 and older versions of Python 3 and adds support for Python 3.8 and 3.11.</p>
+<h2 id="version-32">Version 3.2<a class="headerlink" href="#version-32" title="Permanent link"> # </a></h2>
+<h3 id="version-320">Version 3.2.0<a class="headerlink" href="#version-320" title="Permanent link"> # </a></h3>
+<p>The library and MJxPrep.js are unchanged apart from their version number. This release updates the tools for upgrading course copies.</p>
+<ul>
+<li>Each release attaches <code>known.json</code>, the hashes of every version of the library's files, and <code>python_lib_zip.py update</code> now needs it, in the folder it runs from or given with <code>--known</code>. See <a href="../upgrading/">Upgrading a Course</a>.</li>
+<li>With <code>known.json</code>, <code>update</code> tells a course's edits from an older release's files. 3.1.0 replaced edited library files and dropped files added to <code>mitxgraders/</code> outside <code>plugins/</code> without saying so (it only warned about edited plugin files). <code>update</code> now lists edited or added files in <code>mitxgraders/</code> and <code>voluptuous/</code> and stops, unless run with <code>--replace-edited</code>.</li>
+<li><code>update</code> keeps the directory entries of a course's plugin subpackages, which zipimport needs to find a subpackage without <code>__init__.py</code>, and drops plugin files from an older release that this release no longer has.</li>
+<li>Another copy of the library inside one of the course's own folders, beside the top-level one, is kept with a warning instead of stopping the update.</li>
+<li><code>scripts/course_assets.py</code> inventories the <code>MJxPrep.js</code> and <code>python_lib.zip</code> copies across an Open edX instance's course runs and replaces the ones whose hash you allow, in Studio or in the git repositories courses are imported from. See <a href="../upgrading/#updating-every-course-run-on-an-open-edx-instance">Updating every course run on an Open edX instance</a>.</li>
+</ul>
 <h2 id="version-31">Version 3.1<a class="headerlink" href="#version-31" title="Permanent link"> # </a></h2>
 <h3 id="version-310">Version 3.1.0<a class="headerlink" href="#version-310" title="Permanent link"> # </a></h3>
 <ul>

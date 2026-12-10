@@ -270,6 +270,8 @@
                 
             <li class="second-level"><a href="#updating-python_libzip">Updating python_lib.zip</a></li>
                 
+            <li class="second-level"><a href="#updating-every-course-run-on-an-open-edx-instance">Updating every course run on an Open edX instance</a></li>
+                
     </ul>
 </div></div>
         <div class="col-md-9" role="main">
@@ -278,34 +280,41 @@
 <p>Each course run keeps its own copy of <code>python_lib.zip</code> and <code>MJxPrep.js</code> in its static assets (Files &amp; Uploads in Studio), so a new release only reaches learners once those copies are replaced, course run by course run. Copying or rerunning a course copies its assets too, so update the course you rerun from as well.</p>
 <h2 id="which-version-is-a-course-running">Which version is a course running?<a class="headerlink" href="#which-version-is-a-course-running" title="Permanent link"> # </a></h2>
 <p><code>MJxPrep.js</code> logs a line to the browser's developer console on any page with a problem that loads it:</p>
-<div class="codehilite"><pre><span></span><code>MITx Grading Library (MJxPrep.js 3.1.0): Updated AsciiMath renderer definitions (MathJax 4.1.2)
+<div class="codehilite"><pre><span></span><code>MITx Grading Library (MJxPrep.js 3.2.0): Updated AsciiMath renderer definitions (MathJax 4.1.2)
 </code></pre></div>
 
 <p>The version is also available in the console as <code>window.MJxPrep.version</code>. Copies from before version 3.1.0 log <code>MITx Grading Library: Updated AsciiMath renderer definitions</code> with no version; those copies stop answer previews from working on MathJax 4.</p>
-<p>For <code>python_lib.zip</code>, open the zip and read <code>mitxgraders/version.py</code>, or set <code>debug=True</code> on a grader and submit an answer: the debug output starts with <code>MITx Grading Library Version 3.1.0</code>.</p>
+<p>For <code>python_lib.zip</code>, open the zip and read <code>mitxgraders/version.py</code>, or set <code>debug=True</code> on a grader and submit an answer: the debug output starts with <code>MITx Grading Library Version 3.2.0</code>.</p>
 <h2 id="where-to-download">Where to download<a class="headerlink" href="#where-to-download" title="Permanent link"> # </a></h2>
 <p>Each <a href="https://github.com/mitodl/mitx-grading-library/releases">GitHub release</a> has these files attached:</p>
 <ul>
 <li><code>python_lib.zip</code>: the grading library, with <code>mitxgraders/</code> and <code>voluptuous/</code> at the top level</li>
 <li><code>MJxPrep.js</code>: the AsciiMath renderer definitions and preprocessor</li>
 <li><code>python_lib_zip.py</code>: a script that updates the library inside a <code>python_lib.zip</code> that also holds a course's own modules (see below)</li>
+<li><code>known.json</code>: the hashes of every version of the library's files, which <code>python_lib_zip.py</code> uses to tell a course's edits from the library</li>
 </ul>
 <p>The latest release's files are always at:</p>
 <ul>
 <li><a href="https://github.com/mitodl/mitx-grading-library/releases/latest/download/python_lib.zip">https://github.com/mitodl/mitx-grading-library/releases/latest/download/python_lib.zip</a></li>
 <li><a href="https://github.com/mitodl/mitx-grading-library/releases/latest/download/MJxPrep.js">https://github.com/mitodl/mitx-grading-library/releases/latest/download/MJxPrep.js</a></li>
 <li><a href="https://github.com/mitodl/mitx-grading-library/releases/latest/download/python_lib_zip.py">https://github.com/mitodl/mitx-grading-library/releases/latest/download/python_lib_zip.py</a></li>
+<li><a href="https://github.com/mitodl/mitx-grading-library/releases/latest/download/known.json">https://github.com/mitodl/mitx-grading-library/releases/latest/download/known.json</a></li>
 </ul>
 <h2 id="updating-mjxprepjs">Updating MJxPrep.js<a class="headerlink" href="#updating-mjxprepjs" title="Permanent link"> # </a></h2>
 <p>Upload the new <code>MJxPrep.js</code> to the course's static assets under the same name, replacing the old one.</p>
 <p>If your course's copy was edited (different options, extra symbols, or code in <code>customPreReplacements</code>/<code>customPostReplacements</code>), move those changes into a separate <code>MJxPrepCustom.js</code> first, as described in <a href="../grading_math/renderer/#customizing-for-a-course">Customizing for a Course</a>. Otherwise uploading the new file drops them.</p>
 <h2 id="updating-python_libzip">Updating python_lib.zip<a class="headerlink" href="#updating-python_libzip" title="Permanent link"> # </a></h2>
-<p>If your course's <code>python_lib.zip</code> only contains <code>mitxgraders/</code> and <code>voluptuous/</code>, upload the new <code>python_lib.zip</code> under the same name, replacing the old one.</p>
-<p>If it also holds your course's own modules, download <code>python_lib.zip</code> and <code>python_lib_zip.py</code> from the release into the same folder as your course's zip (renamed, e.g. to <code>course_python_lib.zip</code>), and run:</p>
+<p>If your course's <code>python_lib.zip</code> only contains the library's own <code>mitxgraders/</code> and <code>voluptuous/</code>, with no files edited or added (plugins included), upload the new <code>python_lib.zip</code> under the same name, replacing the old one.</p>
+<p>Otherwise, download <code>python_lib.zip</code>, <code>python_lib_zip.py</code> and <code>known.json</code> from the release into the same folder as your course's zip (renamed, e.g. to <code>course_python_lib.zip</code>), and run:</p>
 <div class="codehilite"><pre><span></span><code>python3 python_lib_zip.py update course_python_lib.zip --release python_lib.zip
 </code></pre></div>
 
-<p>This writes <code>python_lib.updated.zip</code>, with <code>mitxgraders/</code> and <code>voluptuous/</code> replaced by the release's and everything else from your course's zip kept as is, including any <a href="../plugins/">plugins</a> you added to <code>mitxgraders/plugins/</code>. It prints the old and new library versions and what it kept, and warns if your zip had edited one of the library's own plugin files (such as <code>defaults_sample.py</code>), since the release's copy replaces it; move those changes into a plugin file of your own. It needs Python 3 and nothing else. Rename <code>python_lib.updated.zip</code> to <code>python_lib.zip</code> and upload it. If your zip has the library inside a folder (e.g. <code>python_lib/mitxgraders/</code>), the script stops and points you at <a href="../#how-to-zip-correctly">How to Zip Correctly</a>.</p></div>
+<p>This writes <code>python_lib.updated.zip</code>, with <code>mitxgraders/</code> and <code>voluptuous/</code> replaced by the release's and everything else from your course's zip kept as is, including any <a href="../plugins/">plugins</a> you added to <code>mitxgraders/plugins/</code>. Files from an older release that this one doesn't have, including its plugins, are dropped. It prints the old and new library versions and what it kept. It needs Python 3 and nothing else. Rename <code>python_lib.updated.zip</code> to <code>python_lib.zip</code> and upload it.</p>
+<p><code>known.json</code> has the hash of every version of each library file, so the script can tell a file someone edited from one of an older release. If your zip has edited library files, or files added outside <code>mitxgraders/plugins/</code>, the script lists them and stops without writing anything, since updating would drop them. Move those changes into a plugin file of your own, or, if the release already has what they were for (e.g. a fix for a newer numpy), run it again with <code>--replace-edited</code> to drop them.</p>
+<p>If one of your course's own folders holds another copy of the library (e.g. <code>python_lib/mitxgraders/</code> beside the top-level <code>mitxgraders/</code>), the script keeps it as is and warns about it: problems that import from that copy keep getting its version. If the library is only inside a folder, the script stops and points you at <a href="../#how-to-zip-correctly">How to Zip Correctly</a>.</p>
+<h2 id="updating-every-course-run-on-an-open-edx-instance">Updating every course run on an Open edX instance<a class="headerlink" href="#updating-every-course-run-on-an-open-edx-instance" title="Permanent link"> # </a></h2>
+<p>Platform operators can update many course runs at once with <a href="https://github.com/mitodl/mitx-grading-library/blob/master/scripts/course_assets.py"><code>scripts/course_assets.py</code></a>, which runs inside a Studio (CMS) container. <code>inventory</code> writes a CSV for each active or upcoming run, plus the newest run of each template course, with its <code>MJxPrep.js</code> (stock, meaning it matches a version this repository has had, customized, or absent) and <code>python_lib.zip</code> (library version, any extra modules, any edited library files, and any other copy of the library among the extra modules). A zip with edited library files is listed as <code>library-edited</code>, not <code>library-only</code>, so replacing every <code>library-only</code> zip doesn't drop anyone's edits; update those with <code>python_lib_zip.py update</code> instead. <code>replace</code> then swaps the file only in runs whose current copy has a hash you allow, e.g. every run the inventory lists as stock, saves each copy it replaces, and reports what it changed. Run it with <code>--dry-run</code> first. The script's docstring has the full steps.</p>
+<p>Some course teams edit their course in git and import it into Studio from there (with <a href="https://github.com/mitodl/edx-sysadmin">edx-sysadmin</a>), so the next import puts the old file back. The inventory's <code>git_import</code> column names the repository and branch each run was last imported from, and <code>git_repo</code> the repository Studio exports it to. <code>git-replace</code> runs on a workstation with push access: it makes the same allowlisted change to <code>static/&lt;filename&gt;</code> (e.g. <code>static/MJxPrep.js</code>) in those repositories, commits it, and pushes it to a branch, optionally opening a pull request into the import branch.</p></div>
         
         
     </div>
