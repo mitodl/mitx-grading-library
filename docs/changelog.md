@@ -4,6 +4,18 @@
 
 This major release removes support for Python 2 and older versions of Python 3 and adds support for Python 3.8 and 3.11.
 
+## Version 3.2
+
+### Version 3.2.0
+
+The library and MJxPrep.js are unchanged apart from their version number. This release updates the tools for upgrading course copies.
+
+* Each release attaches `known.json`, the hashes of every version of the library's files, and `python_lib_zip.py update` now needs it, in the folder it runs from or given with `--known`. See [Upgrading a Course](upgrading.md).
+* With `known.json`, `update` tells a course's edits from an older release's files. 3.1.0 replaced edited library files and dropped files added to `mitxgraders/` outside `plugins/` without saying so (it only warned about edited plugin files). `update` now lists edited or added files in `mitxgraders/` and `voluptuous/` and stops, unless run with `--replace-edited`.
+* `update` keeps the directory entries of a course's plugin subpackages, which zipimport needs to find a subpackage without `__init__.py`, and drops plugin files from an older release that this release no longer has.
+* Another copy of the library inside one of the course's own folders, beside the top-level one, is kept with a warning instead of stopping the update.
+* `scripts/course_assets.py` inventories the `MJxPrep.js` and `python_lib.zip` copies across an Open edX instance's course runs and replaces the ones whose hash you allow, in Studio or in the git repositories courses are imported from. See [Updating every course run on an Open edX instance](upgrading.md#updating-every-course-run-on-an-open-edx-instance).
+
 ## Version 3.1
 
 ### Version 3.1.0

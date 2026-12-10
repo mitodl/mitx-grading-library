@@ -19,7 +19,7 @@ if (window.MJxPrep) {
 } else {
   // Released version of this file. Course teams keep their own copy, so this
   // is how to tell which release a course is running (see the console log).
-  var MJXPREP_VERSION = '3.1.0';
+  var MJXPREP_VERSION = '3.2.0';
 
   // A course's options may have been set before this file loaded; options
   // missing from it (or set later) fall back to these defaults when read.
