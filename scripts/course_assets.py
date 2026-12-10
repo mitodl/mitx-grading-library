@@ -295,9 +295,7 @@ def select_from_inventory(rows, filename, statuses):
     courses = []
     allowed = set()
     for row in rows:
-        if row["filename"] == "python_lib.zip" == filename and (
-            "zip_rules_version" not in row or row["zip_rules_version"] != ZIP_RULES_VERSION
-        ):
+        if row["filename"] == "python_lib.zip" == filename and row.get("zip_rules_version") != ZIP_RULES_VERSION:
             raise ValueError("This inventory classified zips with older rules; run inventory again")
         if row["filename"] == filename and row["status"] in statuses:
             courses.append(row["course_key"])
