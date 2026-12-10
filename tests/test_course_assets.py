@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import io
 import subprocess
+import sys
 import types
 from pathlib import Path
 
@@ -15,9 +16,16 @@ import pytest
 from tests.helpers import zip_bytes
 from tests.test_zip import REPO_ROOT
 
+# course_assets imports python_lib_zip from beside it, as it does when run as a script
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("course_assets", REPO_ROOT / "scripts" / "course_assets.py")
 course_assets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(course_assets)
+
+LIBRARY_FILES = {"mitxgraders/version.py": "__version__ = '3.0.0'\n", "voluptuous/__init__.py": ""}
+KNOWN_LIBRARY = {
+    name: [course_assets.library_hash(text.encode())] for name, text in LIBRARY_FILES.items()
+}
 
 
 
@@ -51,39 +59,55 @@ def test_spans_lines(source, expected):
 
 
 @pytest.mark.parametrize("files, expected", [
-    (
-        {"mitxgraders/version.py": "__version__ = '3.0.0'\n", "voluptuous/__init__.py": ""},
-        ("library-only", "3.0.0", []),
-    ),
+    (LIBRARY_FILES, ("library-only", "3.0.0", [], [], [])),
     (
         {
-            "mitxgraders/version.py": '__version__ = "2.4.1"\n',
-            "voluptuous/__init__.py": "",
+            **LIBRARY_FILES,
             "grader_lib/__init__.py": "",
             "newsubs.py": "",
             "__MACOSX/._newsubs.py": "",
             "__pycache__/x.pyc": "",
         },
-        ("extras", "2.4.1", ["grader_lib", "newsubs.py"]),
+        ("extras", "3.0.0", ["grader_lib", "newsubs.py"], [], []),
+    ),
+    (
+        # Replacing the whole zip would drop the course's plugin
+        {**LIBRARY_FILES, "mitxgraders/plugins/defaults.py": "# the course's own plugin\n"},
+        ("extras", "3.0.0", ["mitxgraders/plugins/defaults.py"], [], []),
+    ),
+    (
+        {**LIBRARY_FILES, "voluptuous/__init__.py": "# edited\n", "sigfigs.py": ""},
+        ("library-edited", "3.0.0", ["sigfigs.py"], ["voluptuous/__init__.py"], []),
+    ),
+    (
+        {
+            **LIBRARY_FILES,
+            "python_lib/mitxgraders/version.py": "",
+            "python_lib/mitxgraders/baseclasses.py": "",
+        },
+        ("extras", "3.0.0", ["python_lib"], [], ["python_lib/mitxgraders/"]),
     ),
     (
         {"python_lib/mitxgraders/version.py": "__version__ = '3.0.0'\n"},
-        ("nested", "3.0.0", ["python_lib"]),
+        ("nested", "3.0.0", ["python_lib"], [], ["python_lib/mitxgraders/"]),
     ),
-    ({"sketchresponse.py": ""}, ("no-mitxgraders", "", ["sketchresponse.py"])),
+    ({"sketchresponse.py": ""}, ("no-mitxgraders", "", ["sketchresponse.py"], [], [])),
 ])
 def test_inspect_zip(files, expected):
-    assert course_assets.inspect_zip(zip_bytes(files)) == expected
+    assert course_assets.inspect_zip(zip_bytes(files), KNOWN_LIBRARY) == expected
 
 
 def test_inspect_zip_unreadable():
-    assert course_assets.inspect_zip(b"not a zip") == ("unreadable", "", [])
+    assert course_assets.inspect_zip(b"not a zip", KNOWN_LIBRARY) == ("unreadable", "", [], [], [])
 
 
 def test_inspect_file_uses_known_for_the_filename():
-    known = {"MJxPrep.js": {course_assets.normalized_sha256(b"x"): "v3.1.0"}}
-    assert course_assets.inspect_file("MJxPrep.js", b"x", known) == ("stock", "v3.1.0", [])
-    assert course_assets.inspect_file("hotfix16.js", b"x", known) == ("present", "", [])
+    known = {"MJxPrep.js": {course_assets.normalized_sha256(b"x"): "v3.1.0"}, "python_lib.zip": KNOWN_LIBRARY}
+    assert course_assets.inspect_file("MJxPrep.js", b"x", known) == ("stock", "v3.1.0", [], [], [])
+    assert course_assets.inspect_file("hotfix16.js", b"x", known) == ("present", "", [], [], [])
+    assert course_assets.inspect_file("python_lib.zip", zip_bytes(LIBRARY_FILES), known) == (
+        "library-only", "3.0.0", [], [], [],
+    )
 
 
 def test_course_scope():
@@ -182,6 +206,78 @@ def test_known_from_git_needs_history(tmp_path):
                    check=True, capture_output=True)
     with pytest.raises(ValueError, match="shallow"):
         course_assets.known_from_git(shallow)
+
+
+def test_library_known_from_git_has_every_version_of_each_file(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "mitxgraders" / "plugins").mkdir(parents=True)
+    (tmp_path / "voluptuous").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_bytes(b"one\r\n")
+    (tmp_path / "mitxgraders" / "plugins" / "old.py").write_text("plugin")
+    (tmp_path / "voluptuous" / "v.py").write_text("v")
+    (tmp_path / "LICENSE").write_text("license")
+    (tmp_path / "README").write_text("not in the zip")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "one")
+    git(tmp_path, "checkout", "-q", "-b", "side")
+    (tmp_path / "mitxgraders" / "a.py").write_text("side")
+    git(tmp_path, "commit", "-q", "-am", "side")
+    git(tmp_path, "checkout", "-q", "main")
+    (tmp_path / "mitxgraders" / "a.py").write_text("two")
+    (tmp_path / "mitxgraders" / "plugins" / "old.py").unlink()
+    git(tmp_path, "commit", "-q", "-am", "two")
+    # A merge whose result neither parent had
+    git(tmp_path, "merge", "-q", "--no-commit", "-s", "ours", "side")
+    (tmp_path / "mitxgraders" / "a.py").write_text("merged")
+    git(tmp_path, "commit", "-q", "-am", "merge")
+    # A committed build, with a file from an uncommitted working tree
+    (tmp_path / "python_lib.zip").write_bytes(zip_bytes({
+        "mitxgraders/a.py": "built", "mitxgraders/plugins/": "", "README": "",
+    }))
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "build")
+
+    known = course_assets.library_known_from_git(tmp_path)
+
+    def hashes(*texts):
+        return sorted(course_assets.library_hash(text) for text in texts)
+
+    assert known == {
+        # CRLF and LF hash the same
+        "mitxgraders/a.py": hashes(b"one\n", b"side", b"two", b"merged", b"built"),
+        # Deleted since, still a version the library had
+        "mitxgraders/plugins/old.py": hashes(b"plugin"),
+        "voluptuous/v.py": hashes(b"v"),
+        # Where the release zip puts it
+        "mitxgraders/LICENSE": hashes(b"license"),
+    }
+
+
+def test_select_from_inventory_refuses_zips_from_an_older_inventory():
+    row = {"course_key": "a", "filename": "python_lib.zip", "status": "library-only", "sha256": "1"}
+    with pytest.raises(ValueError, match="run inventory again"):
+        course_assets.select_from_inventory([row], "python_lib.zip", {"library-only"})
+    assert course_assets.select_from_inventory([{**row, "library_edits": ""}], "python_lib.zip",
+                                               {"library-only"}) == (["a"], {"1"})
+
+
+def test_main_replace_refuses_an_older_inventory(tmp_path, capsys):
+    replacement = tmp_path / "python_lib.zip"
+    replacement.write_bytes(zip_bytes(LIBRARY_FILES))
+    inventory = tmp_path / "inventory.csv"
+    inventory.write_text("course_key,filename,status,sha256\na,python_lib.zip,library-only,1\n")
+    with pytest.raises(SystemExit):
+        course_assets.main(["replace", "--filename", "python_lib.zip", "--replacement", str(replacement),
+                            "--inventory", str(inventory), "--status", "library-only"])
+    assert "run inventory again" in capsys.readouterr().err
+
+
+def test_main_inventory_needs_library_hashes(tmp_path, capsys):
+    known = tmp_path / "known.json"
+    known.write_text('{"MJxPrep.js": {}}')
+    with pytest.raises(SystemExit):
+        course_assets.main(["inventory", "--known", str(known)])
+    assert "no python_lib.zip hashes" in capsys.readouterr().err
 
 
 def test_read_hashes():
@@ -345,11 +441,11 @@ def test_run_replace_replaces_a_truncated_backup(tmp_path):
 
 
 def test_inspect_zip_survives_damaged_zips():
-    data = zip_bytes({"mitxgraders/version.py": "__version__ = '3.0.0'\n", "voluptuous/__init__.py": ""})
+    data = zip_bytes(LIBRARY_FILES)
     for cut in range(len(data)):
-        course_assets.inspect_zip(data[:cut])
+        course_assets.inspect_zip(data[:cut], KNOWN_LIBRARY)
     for i in range(len(data)):
-        course_assets.inspect_zip(data[:i] + bytes([data[i] ^ 0xFF]) + data[i + 1:])
+        course_assets.inspect_zip(data[:i] + bytes([data[i] ^ 0xFF]) + data[i + 1:], KNOWN_LIBRARY)
 
 
 def test_run_replace_checks_every_key_before_writing(tmp_path):
