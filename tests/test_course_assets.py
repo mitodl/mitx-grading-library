@@ -9,6 +9,7 @@ import io
 import subprocess
 import sys
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -280,6 +281,34 @@ def test_library_known_from_git_skips_a_committed_zip_that_isnt_one(tmp_path, ca
     err = capsys.readouterr().err
     assert f"Skipped python_lib.zip added at commit {first}" in err
     assert f"Skipped course/static/python_lib.zip added at commit {moved}" in err
+
+
+def corrupt_zip(method):
+    """A zip whose first member reads fine and whose second is damaged"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", method) as archive:
+        archive.writestr("mitxgraders/a.py", b"a" * 200)
+        archive.writestr("mitxgraders/b.py", b"b" * 200)
+    data = bytearray(buffer.getvalue())
+    second = zipfile.ZipFile(io.BytesIO(bytes(data))).infolist()[1]
+    # Past the local file header, into the member's data
+    start = second.header_offset + 30 + len(second.filename) + len(second.extra)
+    for i in range(start + 4, start + 20):
+        data[i] ^= 0xFF
+    return bytes(data)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_STORED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_library_known_from_git_adds_nothing_from_a_zip_that_fails_partway(tmp_path, capsys, method):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    (tmp_path / "python_lib.zip").write_bytes(corrupt_zip(method))
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "one")
+
+    assert course_assets.library_known_from_git(tmp_path) == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
+    assert "Skipped python_lib.zip" in capsys.readouterr().err
 
 
 def head(repo):

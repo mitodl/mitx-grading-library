@@ -77,6 +77,7 @@ import datetime
 import hashlib
 import io
 import json
+import lzma
 import re
 import shutil
 import subprocess
@@ -104,8 +105,12 @@ GIT_NULL_BLOB = "0" * 40
 # Left by the tool that made the zip, not modules the course added
 ZIP_NOISE = {"__MACOSX", "__pycache__", ".DS_Store"}
 # What a damaged or unsupported zip raises when read (ValueError covers bad
-# offsets and undecodable names)
-ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError)
+# offsets and undecodable names; OSError and LZMAError, corrupt bzip2 and LZMA
+# members)
+ZIP_READ_ERRORS = (
+    zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError,
+    OSError, lzma.LZMAError,
+)
 VERSION_PATTERN = re.compile(rb"""__version__\s*=\s*["']([^"']+)["']""")
 LINE_CONTINUATION = re.compile(rb"\\[ \t]*\r?$", re.MULTILINE)
 # edx-sysadmin's CourseGitLog.git_log ends with the branch it imported
