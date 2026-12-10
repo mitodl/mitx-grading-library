@@ -16,7 +16,10 @@ match no version of the library as ``library-edited`` and lists those files in
 ``library_edits``, so ``--status library-only`` never replaces a course's
 edits. ``library_copies`` lists folders among a zip's extra modules that hold
 another copy of the library (e.g. ``python_lib/mitxgraders/``), which neither
-``replace`` nor python_lib_zip.py's ``update`` touches.
+``replace`` nor python_lib_zip.py's ``update`` touches. ``replace`` and
+``git-replace`` refuse python_lib.zip rows from an inventory whose
+``zip_rules_version`` isn't this script's, since older rules could call a zip
+with a course's plugins ``library-only``.
 
 ``inventory`` and ``replace`` run inside a Studio (CMS) container with the
 edxapp Python, e.g. after copying this file, python_lib_zip.py (which it
@@ -74,6 +77,7 @@ import datetime
 import hashlib
 import io
 import json
+import lzma
 import re
 import shutil
 import subprocess
@@ -101,8 +105,12 @@ GIT_NULL_BLOB = "0" * 40
 # Left by the tool that made the zip, not modules the course added
 ZIP_NOISE = {"__MACOSX", "__pycache__", ".DS_Store"}
 # What a damaged or unsupported zip raises when read (ValueError covers bad
-# offsets and undecodable names)
-ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError)
+# offsets and undecodable names; OSError and LZMAError, corrupt bzip2 and LZMA
+# members)
+ZIP_READ_ERRORS = (
+    zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError,
+    OSError, lzma.LZMAError,
+)
 VERSION_PATTERN = re.compile(rb"""__version__\s*=\s*["']([^"']+)["']""")
 LINE_CONTINUATION = re.compile(rb"\\[ \t]*\r?$", re.MULTILINE)
 # edx-sysadmin's CourseGitLog.git_log ends with the branch it imported
@@ -112,8 +120,13 @@ INVENTORY_FIELDS = (
     "course_key", "display_name", "start", "end", "scope", "template", "reruns",
     "git_repo", "git_import",
     "filename", "status", "version", "sha256", "size", "locked", "extras",
-    "library_edits", "library_copies",
+    "library_edits", "library_copies", "zip_rules_version",
 )
+# Which rules classified python_lib.zip; bump it when a zip's status can change,
+# so replace refuses rows that older rules called library-only. 2: course
+# plugins include a .pyc outside __pycache__ that doesn't compile a library
+# file, and subpackage directory entries.
+ZIP_RULES_VERSION = "2"
 REPORT_FIELDS = ("course_key", "filename", "action", "old_sha256", "new_sha256", "backup")
 GIT_REPORT_FIELDS = (
     "course_key", "repo", "branch", "path", "action", "old_sha256", "new_sha256",
@@ -275,14 +288,15 @@ def select_from_inventory(rows, filename, statuses):
     :param statuses: inventory statuses to replace, e.g. {"stock"}
     :returns: (course keys in inventory order, their current sha256 hashes)
     :rtype: tuple[list[str], set[str]]
-    :raises ValueError: for python_lib.zip in an inventory from before edited
-        library files were detected, whose ``library-only`` includes edited zips
+    :raises ValueError: for python_lib.zip in an inventory made with older
+        rules (see ``ZIP_RULES_VERSION``), whose ``library-only`` can include
+        zips with edits or course plugins that replacing would drop
     """
     courses = []
     allowed = set()
     for row in rows:
-        if row["filename"] == "python_lib.zip" == filename and "library_edits" not in row:
-            raise ValueError("This inventory doesn't check zips for edited library files; run inventory again")
+        if row["filename"] == "python_lib.zip" == filename and row.get("zip_rules_version") != ZIP_RULES_VERSION:
+            raise ValueError("This inventory classified zips with older rules; run inventory again")
         if row["filename"] == filename and row["status"] in statuses:
             courses.append(row["course_key"])
             allowed.add(row["sha256"])
@@ -332,19 +346,26 @@ def library_known_from_git(repo_root):
     :returns: {path in python_lib.zip: sorted library_hash of each version}
     :rtype: dict[str, list[str]]
     """
-    # Every blob each commit (merges against each parent) added or changed
+    # Every blob each commit (merges against each parent) added or changed,
+    # after a line with the commit's hash
     log = _git(
-        repo_root, "log", "--format=", "--raw", "--no-abbrev", "--no-renames", "--root",
-        "-m", "--full-history", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
+        repo_root, "log", "--format=%H", "--raw", "--no-abbrev", "--no-renames", "--root",
+        "-m", "--full-history", "--topo-order", "HEAD", "--", *LIBRARY_HISTORY_PATHS, *COMMITTED_ZIP_PATHS,
     )
     paths_by_blob = defaultdict(set)
+    # (blob, path) -> the commit that put the blob there; the log lists
+    # children before parents, so the last one seen
+    added_by = {}
+    commit = None
     for line in log.decode().splitlines():
         if not line.startswith(":"):
+            commit = line.strip() or commit
             continue
         meta, path = line.split("\t", 1)
         _old_mode, new_mode, _old_blob, new_blob, _change = meta[1:].split()
         if new_blob != GIT_NULL_BLOB and new_mode != GIT_SYMLINK_MODE:
             paths_by_blob[new_blob].add("mitxgraders/LICENSE" if path == "LICENSE" else path)
+            added_by[new_blob, path] = commit
     blobs = sorted(paths_by_blob)
     contents = subprocess.run(
         ["git", "-C", str(repo_root), "cat-file", "--batch"],
@@ -363,10 +384,19 @@ def library_known_from_git(repo_root):
             if path not in COMMITTED_ZIP_PATHS:
                 known[path].add(library_hash(data))
                 continue
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for info in archive.infolist():
-                    if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES:
-                        known[info.filename].add(library_hash(archive.read(info)))
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    built = [
+                        (info.filename, library_hash(archive.read(info))) for info in archive.infolist()
+                        if not info.is_dir() and info.filename.split("/", 1)[0] in LIBRARY_PACKAGES
+                    ]
+            except ZIP_READ_ERRORS as err:
+                # History can't be rewritten, so failing here would fail every later release
+                print(f"Skipped {path} added at commit {added_by[blob, path]}: not a readable zip ({err})",
+                      file=sys.stderr)
+                continue
+            for name, file_hash in built:
+                known[name].add(file_hash)
     return {path: sorted(hashes) for path, hashes in sorted(known.items())}
 
 
@@ -419,7 +449,7 @@ def run_inventory(store, writer, runs, filenames, known, reruns):
         for filename in filenames:
             content = store.find(course_key, filename)
             row = {"course_key": str(course_key), "filename": filename, **fields,
-                   "reruns": reruns.get(str(course_key), 0)}
+                   "reruns": reruns.get(str(course_key), 0), "zip_rules_version": ZIP_RULES_VERSION}
             if content is None:
                 row["status"] = "absent"
             else:

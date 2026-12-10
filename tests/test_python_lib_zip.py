@@ -103,6 +103,52 @@ def test_update_keeps_the_course_modules_and_replaces_the_library(tmp_path, rele
         assert updated.read("mitxgraders/version.py") == built.read("mitxgraders/version.py")
 
 
+def test_update_keeps_compiled_and_subpackage_course_plugins(tmp_path, release, known):
+    course = make_zip(tmp_path / "course.zip", {
+        **OLD_LIBRARY,
+        # Shipped without its source
+        "mitxgraders/plugins/compiled.pyc": "bytecode",
+        # Bytecode of a library plugin, bytecode an older release's zip had, and a cache, are noise
+        "mitxgraders/plugins/integralgrader.pyc": "",
+        "mitxgraders/plugins/released.pyc": "released",
+        "mitxgraders/plugins/__pycache__/defaults.cpython-311.pyc": "",
+        # A subpackage without __init__.py, which zipimport finds through its directory entry
+        "mitxgraders/plugins/nsplugin/": "",
+        "mitxgraders/plugins/nsplugin/helpers.py": "",
+    })
+    known = {**known, "mitxgraders/plugins/released.pyc": [python_lib_zip.library_hash(b"released")]}
+
+    result = python_lib_zip.update(course, release, tmp_path / "updated.zip", known)
+
+    plugins = [
+        "mitxgraders/plugins/compiled.pyc",
+        "mitxgraders/plugins/nsplugin/",
+        "mitxgraders/plugins/nsplugin/helpers.py",
+    ]
+    assert result.kept == plugins
+    assert result.replaced == []
+    with zipfile.ZipFile(tmp_path / "updated.zip") as updated, zipfile.ZipFile(release) as built:
+        assert set(updated.namelist()) == set(built.namelist()) | set(plugins)
+        assert updated.read("mitxgraders/plugins/compiled.pyc") == b"bytecode"
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("mitxgraders/plugins/compiled.pyc", True),
+    ("mitxgraders/plugins/nsplugin/", True),
+    # A library plugin subpackage's directory entry
+    ("mitxgraders/plugins/libpkg/", False),
+    ("mitxgraders/helpers/course_helper.py", False),
+])
+def test_is_course_plugin(name, expected):
+    known = {"mitxgraders/plugins/libpkg/__init__.py": ["hash"]}
+    assert python_lib_zip.is_course_plugin(name, known) is expected
+
+
+def test_the_plugins_folder_is_not_a_course_plugin():
+    # Even when no library file is under it
+    assert python_lib_zip.is_course_plugin("mitxgraders/plugins/", {}) is False
+
+
 EDITED = {
     "mitxgraders/version.py": OLD_VERSION,
     "mitxgraders/helpers/calc/mathfuncs.py": "import numpy as np\ni = complex(0, 1)\n",

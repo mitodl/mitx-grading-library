@@ -6,9 +6,11 @@ import csv
 import datetime
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -74,6 +76,11 @@ def test_spans_lines(source, expected):
         # Replacing the whole zip would drop the course's plugin
         {**LIBRARY_FILES, "mitxgraders/plugins/defaults.py": "# the course's own plugin\n"},
         ("extras", "3.0.0", ["mitxgraders/plugins/defaults.py"], [], []),
+    ),
+    (
+        # A plugin shipped only compiled, and a plugin subpackage's directory entry
+        {**LIBRARY_FILES, "mitxgraders/plugins/compiled.pyc": "", "mitxgraders/plugins/nsplugin/": ""},
+        ("extras", "3.0.0", ["mitxgraders/plugins/compiled.pyc", "mitxgraders/plugins/nsplugin/"], [], []),
     ),
     (
         {**LIBRARY_FILES, "voluptuous/__init__.py": "# edited\n", "sigfigs.py": ""},
@@ -162,11 +169,13 @@ def test_select_from_inventory():
     assert course_assets.select_from_inventory(rows, "MJxPrep.js", {"stock"}) == (["a", "c"], {"1", "4"})
 
 
-def git(repo, *args):
+def git(repo, *args, date=None):
+    """:param date: author and committer date for a commit or merge"""
+    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date} if date else None
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
          "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
-        check=True, capture_output=True,
+        check=True, capture_output=True, env=env,
     )
 
 
@@ -253,12 +262,102 @@ def test_library_known_from_git_has_every_version_of_each_file(tmp_path):
     }
 
 
+def test_library_known_from_git_skips_a_committed_zip_that_isnt_one(tmp_path, capsys):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    (tmp_path / "python_lib.zip").write_text("not a zip")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "one")
+    first = head(tmp_path)
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "later")
+    # The same bytes, moved
+    (tmp_path / "course" / "static").mkdir(parents=True)
+    (tmp_path / "python_lib.zip").rename(tmp_path / "course" / "static" / "python_lib.zip")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "move")
+    moved = head(tmp_path)
+
+    known = course_assets.library_known_from_git(tmp_path)
+
+    assert known == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
+    err = capsys.readouterr().err
+    assert f"Skipped python_lib.zip added at commit {first}" in err
+    assert f"Skipped course/static/python_lib.zip added at commit {moved}" in err
+
+
+def corrupt_zip(method):
+    """A zip whose first member reads fine and whose second is damaged"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", method) as archive:
+        archive.writestr("mitxgraders/a.py", b"a" * 200)
+        archive.writestr("mitxgraders/b.py", b"b" * 200)
+    data = bytearray(buffer.getvalue())
+    second = zipfile.ZipFile(io.BytesIO(bytes(data))).infolist()[1]
+    # Past the local file header, into the member's data
+    start = second.header_offset + 30 + len(second.filename) + len(second.extra)
+    for i in range(start + 4, start + 20):
+        data[i] ^= 0xFF
+    return bytes(data)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_STORED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_library_known_from_git_adds_nothing_from_a_zip_that_fails_partway(tmp_path, capsys, method):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    (tmp_path / "python_lib.zip").write_bytes(corrupt_zip(method))
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "one")
+
+    assert course_assets.library_known_from_git(tmp_path) == {"mitxgraders/a.py": [course_assets.library_hash(b"one")]}
+    assert "Skipped python_lib.zip" in capsys.readouterr().err
+
+
+def test_library_known_from_git_names_the_adding_commit_despite_skewed_dates(tmp_path, capsys):
+    # P adds the zip with a date in the future. Merge M brings in a side branch
+    # that lacks it, so M's diff against that parent adds it too. Q, a child of
+    # P merged after M, makes a date-ordered walk reach P before M.
+    git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "mitxgraders").mkdir()
+    (tmp_path / "mitxgraders" / "a.py").write_text("one")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "root", date="2020-01-01T00:00:00")
+    git(tmp_path, "checkout", "-q", "-b", "side")
+    (tmp_path / "mitxgraders" / "b.py").write_text("b")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "side", date="2020-01-02T00:00:00")
+    git(tmp_path, "checkout", "-q", "main")
+    (tmp_path / "python_lib.zip").write_text("not a zip")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "P", date="2030-01-01T00:00:00")
+    adding = head(tmp_path)
+    git(tmp_path, "checkout", "-q", "-b", "q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "Q", date="2021-06-01T00:00:00")
+    git(tmp_path, "checkout", "-q", "main")
+    git(tmp_path, "merge", "-q", "--no-ff", "-m", "M", "side", date="2021-01-01T00:00:00")
+    git(tmp_path, "merge", "-q", "--no-ff", "-m", "N", "q", date="2021-07-01T00:00:00")
+
+    course_assets.library_known_from_git(tmp_path)
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"Skipped python_lib.zip added at commit {adding}: not a readable zip (File is not a zip file)",
+    ]
+
+
+def head(repo):
+    return subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
 def test_select_from_inventory_refuses_zips_from_an_older_inventory():
     row = {"course_key": "a", "filename": "python_lib.zip", "status": "library-only", "sha256": "1"}
-    with pytest.raises(ValueError, match="run inventory again"):
-        course_assets.select_from_inventory([row], "python_lib.zip", {"library-only"})
-    assert course_assets.select_from_inventory([{**row, "library_edits": ""}], "python_lib.zip",
-                                               {"library-only"}) == (["a"], {"1"})
+    # Before edits were detected; after, but before .pyc-only plugins counted
+    for older in (row, {**row, "library_edits": ""}, {**row, "library_edits": "", "zip_rules_version": "1"}):
+        with pytest.raises(ValueError, match="run inventory again"):
+            course_assets.select_from_inventory([older], "python_lib.zip", {"library-only"})
+    current = {**row, "library_edits": "", "zip_rules_version": course_assets.ZIP_RULES_VERSION}
+    assert course_assets.select_from_inventory([current], "python_lib.zip", {"library-only"}) == (["a"], {"1"})
 
 
 def test_main_replace_refuses_an_older_inventory(tmp_path, capsys):
@@ -470,6 +569,7 @@ def test_run_inventory_rows_feed_replace(tmp_path):
         ("stock", "v2.3.1"), ("customized", ""), ("customized", ""), ("absent", ""),
     ]
     assert inventory[0]["reruns"] == "2"
+    assert {row["zip_rules_version"] for row in inventory} == {course_assets.ZIP_RULES_VERSION}
     assert course_assets.select_from_inventory(inventory, "MJxPrep.js", {"stock"}) == (
         ["course-v1:a+stock+1"], {OLD},
     )

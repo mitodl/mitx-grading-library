@@ -106,18 +106,30 @@ def library_hash(data):
 
 
 def is_course_plugin(name, known):
-    """Whether a file is a plugin the course added: one in mitxgraders/plugins/
-    that no version of the library had (see plugins.md)"""
-    return name.startswith(PLUGINS_DIR) and name not in known
+    """Whether a zip entry is a plugin the course added: one in mitxgraders/plugins/
+    that no version of the library had (see plugins.md). That includes a
+    plugin's ``.pyc`` outside ``__pycache__`` (e.g. one shipped without its
+    source) unless it compiles a library file, and the directory entry of a
+    plugin subpackage, which zipimport needs to find a subpackage without
+    ``__init__.py``."""
+    if (
+        not name.startswith(PLUGINS_DIR)
+        or name == PLUGINS_DIR
+        or SKIPPED_NAMES.intersection(PurePosixPath(name).parts)
+    ):
+        return False
+    if name.endswith("/"):
+        return not any(path.startswith(name) for path in known)
+    if name.endswith(".pyc") and name[:-1] in known:
+        # Bytecode of a library plugin's source is noise
+        return False
+    return name not in known
 
 
 def course_plugins(names, known):
-    """:returns: the plugin files the course added, sorted; see :func:`is_course_plugin`
+    """:returns: the plugin entries the course added, sorted; see :func:`is_course_plugin`
     :rtype: list[str]"""
-    return sorted(
-        name for name in names
-        if not name.endswith("/") and not _is_noise(name) and is_course_plugin(name, known)
-    )
+    return sorted(name for name in names if is_course_plugin(name, known))
 
 
 def library_edits(archive, known, allow_course_plugins=True):
