@@ -7,12 +7,12 @@ Each course run keeps its own copy of `python_lib.zip` and `MJxPrep.js` in its s
 `MJxPrep.js` logs a line to the browser's developer console on any page with a problem that loads it:
 
 ```
-MITx Grading Library (MJxPrep.js 3.1.0): Updated AsciiMath renderer definitions (MathJax 4.1.2)
+MITx Grading Library (MJxPrep.js 3.2.0): Updated AsciiMath renderer definitions (MathJax 4.1.2)
 ```
 
 The version is also available in the console as `window.MJxPrep.version`. Copies from before version 3.1.0 log `MITx Grading Library: Updated AsciiMath renderer definitions` with no version; those copies stop answer previews from working on MathJax 4.
 
-For `python_lib.zip`, open the zip and read `mitxgraders/version.py`, or set `debug=True` on a grader and submit an answer: the debug output starts with `MITx Grading Library Version 3.1.0`.
+For `python_lib.zip`, open the zip and read `mitxgraders/version.py`, or set `debug=True` on a grader and submit an answer: the debug output starts with `MITx Grading Library Version 3.2.0`.
 
 ## Where to download
 
