@@ -18,7 +18,7 @@ class Comparer(ObjectWithSchema):
     @abc.abstractmethod
     def __call__(self, comparer_params_eval, student_eval, utils):
         """
-        Compares student input evalution with expected evaluation.
+        Compares student input evaluation with expected evaluation.
 
         Arguments:
             `comparer_params_eval`: The `comparer_params` list, numerically evaluated
@@ -47,7 +47,7 @@ class CorrelatedComparer(Comparer):
     @abc.abstractmethod
     def __call__(self, comparer_params_evals, student_evals, utils):
         """
-        Compares student input evalutions with expected evaluations.
+        Compares student input evaluations with expected evaluations.
 
         Below, N is the number of samples used by a FormulaGrader problem.
 
