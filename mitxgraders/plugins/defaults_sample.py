@@ -58,5 +58,5 @@ from mitxgraders.attemptcredit import LinearCredit, GeometricCredit, ReciprocalC
 # all your problems. You just need to include them in the __all__ list. For example:
 # my_grader = FormulaGrader(variables=['x', 'y'])
 # __all__ = ['my_grader']
-# Now, "from mitxgraders import *"" will make my_grader available to you in a problem
+# Now, "from mitxgraders import *" will make my_grader available to you in a problem
 # You can similarly define custom functions etc, in the same way.
