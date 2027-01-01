@@ -230,3 +230,18 @@ def test_validation():
     expect = r"The provided answer '10\)' does not match the validation pattern '\\\(\[0-9\]\+\\\)'"
     with raises(ConfigError, match=expect):
         grader(None, '1')
+
+def test_validation_matches_entire_alternative():
+    """A trailing anchor on the last option would also accept 'yesterday'."""
+    grader = StringGrader(accept_any=True, validation_pattern='yes|no',
+                          explain_validation=None)
+    assert grader(None, 'yes')['ok']
+    assert grader(None, 'no')['ok']
+    assert not grader(None, 'yesterday')['ok']
+    assert not grader(None, 'nope')['ok']
+
+def test_validation_rejects_partial_answer_key():
+    """Expected answers must satisfy the same whole-string check."""
+    grader = StringGrader(answers='yesterday', validation_pattern='yes|no')
+    with raises(ConfigError, match='does not match the validation pattern'):
+        grader(None, 'yes')
