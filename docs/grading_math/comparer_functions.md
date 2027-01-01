@@ -34,7 +34,7 @@ True
 
 To specify an alternate comparer, you can simply change the relevant answer to a dictionary `{'comparer': comparer_func, 'comparer_params': [list, of, params]}`. Different comparers use `comparer_params` in different ways.
 
-For example, if grading angles in degrees, it may be useful to compare formulas modulo 2&#960;. You can write your own comparer functions, but for this we can use the pre-built `congruent_modulo` comparer. This grader will accept any input congruent to `'b^2/a'` modulo `2*pi`.
+For example, if grading angles in radians, it may be useful to compare formulas modulo 2&#960;. You can write your own comparer functions, but for this we can use the pre-built `congruence_comparer` comparer. This grader will accept any input congruent to `'b^2/a'` modulo `2*pi`.
 
 ```pycon
 >>> grader = FormulaGrader(
@@ -83,7 +83,7 @@ The table below lists the pre-built comparers along with the expected comparer p
 | `comparer`   | use with | `comparer_params` <br/> (a list of strings)  | purpose |
 |---|---|---|---|
 | `equality_comparer` | `FormulaGrader` <br/> `NumericalGrader` <br/> `MatrixGrader` | `[expected]` | checks that student input and `expected` differ by less than grader's tolerance. |
-| `congruence_comparer` |  `FormulaGrader` <br/> `NumericalGrader` | `[expected, modulus]` | reduces student input modulo modulus, then checks for equality within grader's tolerance. |
+| `congruence_comparer` |  `FormulaGrader` <br/> `NumericalGrader` | `[expected, modulus]` | compares values modulo the period, including across the wrap point. With a modulus of 360 and an absolute tolerance of 0.01, 359.995 is within tolerance of 0. |
 | `between_comparer` |  `FormulaGrader` <br/> `NumericalGrader` | `[start, stop]` | checks that student input is real and between `start` and `stop`.  |
 | `eigenvector_comparer` | `MatrixGrader`  | `[matrix, eigenvalue]`  | checks that student input is an eigenvector of `matrix` with eigenvalue `eigenvalue` within grader's tolerance.  |
 | `vector_phase_comparer` | `MatrixGrader`  | `[comparison_vector]`  | checks that student input is equal to `comparison_vector` up to a phase, within grader's tolerance. |
