@@ -306,7 +306,11 @@ def congruence_comparer(comparer_params_eval, student_eval, utils):
 
     expected_reduced = expected % modulus
     input_reduced = student_eval % modulus
-    return utils.within_tolerance(expected_reduced, input_reduced)
+    # Values on opposite sides of the cut can be close on the circle.
+    # Keep the expected value fixed for percentage-based tolerances.
+    return any(utils.within_tolerance(expected_reduced, candidate) for candidate in (
+        input_reduced, input_reduced - modulus, input_reduced + modulus
+    ))
 
 def eigenvector_comparer(comparer_params_eval, student_eval, utils):
     """
