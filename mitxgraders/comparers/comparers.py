@@ -463,8 +463,15 @@ def vector_span_comparer(comparer_params_eval, student_eval, utils):
     column_vectors = np.array(comparer_params_eval).transpose()
     # rcond=-1 uses machine precision for testing singular values
     # In numpy 1.14+, use rcond=None fo this behavior. (we use 1.6)
-    ols = np.linalg.lstsq(column_vectors, student_eval, rcond=-1)
-    error = np.sqrt(ols[1])
+    coefficients, residuals, rank, _ = np.linalg.lstsq(column_vectors, student_eval, rcond=-1)
+    # A full row rank means every vector of this length is in the span.
+    if rank == column_vectors.shape[0]:
+        return True
+    # lstsq omits residuals for dependent columns, even for a poor fit.
+    if residuals.size:
+        error = np.sqrt(residuals)
+    else:
+        error = student_eval - column_vectors @ coefficients
 
     # Check that error is nearly zero, using student_eval as a reference
     # when tolerance is specified as a percentage
